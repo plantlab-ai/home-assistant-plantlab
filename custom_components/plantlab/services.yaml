@@ -35,7 +35,6 @@ feedback:
       name: Diagnosis was right
       description: On if the diagnosis was right. Off if it was wrong.
       required: true
-      default: true
       selector:
         boolean:
     plant_index:

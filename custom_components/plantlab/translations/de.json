@@ -200,6 +200,9 @@
     "choose_entry": {
       "message": "Es ist mehr als ein PlantLab-Eintrag eingerichtet. Wähle den Eintrag in config_entry_id."
     },
+    "parts_need_wrong_verdict": {
+      "message": "PlantLab hat eine richtige Antwort oder einen falschen Teil erhalten, aber die Diagnose ist als richtig markiert. Schalte \"Diagnose war richtig\" aus oder entferne die falschen Teile."
+    },
     "unknown_entry": {
       "message": "Der gewählte PlantLab-Eintrag existiert nicht."
     },

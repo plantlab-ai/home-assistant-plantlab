@@ -53,7 +53,9 @@ Call `plantlab.feedback` to tell PlantLab whether a diagnosis was right. It need
 action: plantlab.feedback
 data:
   is_accurate: true
+```
 
+```yaml
 # Wrong: plant 0 is a tomato, and the condition is unclear
 action: plantlab.feedback
 data:
@@ -64,7 +66,7 @@ data:
   correct_condition: not_sure
 ```
 
-For one plant, use `plant_index` with `wrong_plant_type`, `wrong_health` and `wrong_condition`. Each part can take a right answer: `correct_plant_type` (`cannabis`, `tomato` or `not_sure`), `correct_health` (`healthy`, `sick` or `not_sure`) and `correct_condition` (a condition name or `not_sure`). A right answer marks its part as wrong. For several plants, pass `wrong_parts`, a list of items with `plant_index`, `part` (`plant_type`, `health` or `condition`) and an optional `correct`. If PlantLab refuses a value, Home Assistant shows the reason.
+For one plant, use `plant_index` with `wrong_plant_type`, `wrong_health` and `wrong_condition`. Each part can take a right answer: `correct_plant_type` (`cannabis`, `tomato` or `not_sure`), `correct_health` (`healthy`, `sick` or `not_sure`) and `correct_condition` (a condition name or `not_sure`; the names are the `class_id` values in the `conditions` of a diagnosis response, and the `condition_class_ids` of each species in the API's `GET /info`). A right answer marks its part as wrong. For several plants, pass `wrong_parts`, a list of items with `plant_index`, `part` (`plant_type`, `health` or `condition`) and an optional `correct`. If PlantLab refuses a value, Home Assistant shows the reason.
 
 ### Example Automation
 

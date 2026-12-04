@@ -92,6 +92,7 @@ REQUIRED_TRANSLATION_PATHS = {
     "exceptions.server_busy.message",
     "exceptions.no_last_diagnosis.message",
     "exceptions.choose_entry.message",
+    "exceptions.parts_need_wrong_verdict.message",
     "exceptions.unknown_entry.message",
     "exceptions.invalid_feedback.message",
     "exceptions.feedback_request_not_found.message",

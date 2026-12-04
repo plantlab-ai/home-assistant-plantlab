@@ -60,9 +60,17 @@ async def test_two_plant_correction_sends_exact_parts(hass: HomeAssistant, mock_
     )
 
 
+async def test_right_verdict_with_wrong_parts_is_refused(hass: HomeAssistant, mock_config_entry, client):
+    await _setup_integration(hass, mock_config_entry, client)
+    with pytest.raises(ServiceValidationError) as info:
+        await _feedback(hass, {"request_id": "req-9", "is_accurate": True, "correct_plant_type": "tomato"})
+    assert info.value.translation_key == "parts_need_wrong_verdict"
+    client.async_send_feedback.assert_not_awaited()
+
+
 async def test_accurate_verdict_sends_no_parts(hass: HomeAssistant, mock_config_entry, client):
     await _setup_integration(hass, mock_config_entry, client)
-    await _feedback(hass, {"request_id": "req-9", "is_accurate": True, "wrong_plant_type": True})
+    await _feedback(hass, {"request_id": "req-9", "is_accurate": True})
     client.async_send_feedback.assert_awaited_once_with("req-9", True, [])
 
 

@@ -200,6 +200,9 @@
     "choose_entry": {
       "message": "More than one PlantLab entry is set up. Choose the entry in config_entry_id."
     },
+    "parts_need_wrong_verdict": {
+      "message": "PlantLab got a right answer or a wrong part, but the diagnosis is marked as right. Turn off \"Diagnosis was right\", or remove the wrong parts."
+    },
     "unknown_entry": {
       "message": "The chosen PlantLab entry does not exist."
     },

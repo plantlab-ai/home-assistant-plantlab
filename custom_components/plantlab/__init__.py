@@ -197,7 +197,9 @@ async def _async_handle_feedback(hass: HomeAssistant, call: ServiceCall) -> None
     if not request_id:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_last_diagnosis")
     is_accurate = call.data[ATTR_IS_ACCURATE]
-    wrong_parts = [] if is_accurate else _wrong_parts(call.data)
+    wrong_parts = _wrong_parts(call.data)
+    if is_accurate and wrong_parts:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="parts_need_wrong_verdict")
     try:
         await entry_data[ENTRY_KEY_CLIENT].async_send_feedback(request_id, is_accurate, wrong_parts)
     except PlantLabAuthError as err:
