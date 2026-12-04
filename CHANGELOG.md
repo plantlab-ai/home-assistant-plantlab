@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-04
+
 ### Added
 
 - A `plantlab.feedback` action. It tells PlantLab whether a diagnosis was right. After a wrong verdict, you mark the plant type, the healthy or sick call, or the condition for each plant, with an optional right answer or `not_sure`. Without `request_id`, it uses the last diagnosis of the chosen entry. PlantLab refusals show as clear errors.
