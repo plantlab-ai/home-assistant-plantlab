@@ -61,6 +61,14 @@ class PlantLabBusyError(Exception):
     """Raised when every attempt got 503 SERVER_BUSY."""
 
 
+class PlantLabFeedbackError(Exception):
+    """Raised when the API refuses feedback: INVALID_FEEDBACK (400) or REQUEST_NOT_FOUND (404)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 async def _json_body(resp: aiohttp.ClientResponse) -> dict:
     try:
         body = await resp.json(content_type=None)
@@ -154,6 +162,30 @@ class PlantLabApiClient:
                     return None, _busy_wait(resp)
                 resp.raise_for_status()
                 return await resp.json(), 0
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise PlantLabConnectionError(f"Error communicating with PlantLab API: {err}") from err
+
+    async def async_send_feedback(self, request_id: str, is_accurate: bool, wrong_parts: list[dict]) -> None:
+        payload: dict = {"request_id": request_id, "is_accurate": is_accurate}
+        if wrong_parts:
+            payload["wrong_parts"] = wrong_parts
+        try:
+            async with asyncio.timeout(10):
+                resp = await self._session.post(
+                    f"{self._host}/feedback",
+                    json=payload,
+                    headers=self._headers,
+                )
+                if resp.status == 401:
+                    raise PlantLabAuthError("Invalid API key")
+                if resp.status == 429:
+                    raise await _rate_limit_error(resp)
+                if resp.status in (400, 404):
+                    body = await _json_body(resp)
+                    raise PlantLabFeedbackError(
+                        str(body.get("code", "")), str(body.get("error", "PlantLab refused the feedback"))
+                    )
+                resp.raise_for_status()
         except (aiohttp.ClientError, TimeoutError) as err:
             raise PlantLabConnectionError(f"Error communicating with PlantLab API: {err}") from err
 

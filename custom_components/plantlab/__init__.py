@@ -1,9 +1,11 @@
 import logging
 
+import voluptuous as vol
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
@@ -14,11 +16,23 @@ from .api import (
     PlantLabAuthError,
     PlantLabBusyError,
     PlantLabConnectionError,
+    PlantLabFeedbackError,
     PlantLabRateLimitError,
 )
 from .const import (
+    ATTR_CONFIG_ENTRY_ID,
+    ATTR_CORRECT_CONDITION,
+    ATTR_CORRECT_HEALTH,
+    ATTR_CORRECT_PLANT_TYPE,
     ATTR_ENTITY_ID,
     ATTR_IMAGE_PATH,
+    ATTR_IS_ACCURATE,
+    ATTR_PLANT_INDEX,
+    ATTR_REQUEST_ID,
+    ATTR_WRONG_CONDITION,
+    ATTR_WRONG_HEALTH,
+    ATTR_WRONG_PARTS,
+    ATTR_WRONG_PLANT_TYPE,
     CONF_API_KEY,
     CONF_CAMERA_ENTITY,
     CONF_DAILY_TIME,
@@ -28,6 +42,7 @@ from .const import (
     DOMAIN,
     OPTIONS_URL,
     SERVICE_DIAGNOSE,
+    SERVICE_FEEDBACK,
 )
 from .coordinator import HistoryCoordinator
 from .sensor import SIGNAL_DIAGNOSIS_UPDATE
@@ -39,6 +54,29 @@ PLATFORMS = ["sensor", "binary_sensor", "button"]
 ENTRY_KEY_CLIENT = "client"
 ENTRY_KEY_HISTORY_COORDINATOR = "history_coordinator"
 ENTRY_KEY_UNSUB_SCHEDULE = "unsub_schedule"
+ENTRY_KEY_LAST_REQUEST_ID = "last_request_id"
+
+FEEDBACK_NOT_SURE = "not_sure"
+FEEDBACK_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_IS_ACCURATE): cv.boolean,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_REQUEST_ID): cv.string,
+        vol.Optional(ATTR_PLANT_INDEX): vol.All(vol.Coerce(int), vol.Range(min=0, max=11)),
+        vol.Optional(ATTR_WRONG_PLANT_TYPE): cv.boolean,
+        vol.Optional(ATTR_CORRECT_PLANT_TYPE): cv.string,
+        vol.Optional(ATTR_WRONG_HEALTH): cv.boolean,
+        vol.Optional(ATTR_CORRECT_HEALTH): vol.In(["healthy", "sick", FEEDBACK_NOT_SURE]),
+        vol.Optional(ATTR_WRONG_CONDITION): cv.boolean,
+        vol.Optional(ATTR_CORRECT_CONDITION): cv.string,
+        vol.Optional(ATTR_WRONG_PARTS): [dict],
+    }
+)
+_PART_FIELDS = (
+    ("plant_type", ATTR_WRONG_PLANT_TYPE, ATTR_CORRECT_PLANT_TYPE),
+    ("health", ATTR_WRONG_HEALTH, ATTR_CORRECT_HEALTH),
+    ("condition", ATTR_WRONG_CONDITION, ATTR_CORRECT_CONDITION),
+)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -55,6 +93,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ENTRY_KEY_CLIENT: client,
         ENTRY_KEY_HISTORY_COORDINATOR: history_coordinator,
         ENTRY_KEY_UNSUB_SCHEDULE: None,
+        ENTRY_KEY_LAST_REQUEST_ID: None,
     }
     hass.data[DOMAIN][entry.entry_id] = entry_data
 
@@ -89,6 +128,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         supports_response=SupportsResponse.ONLY,
     )
 
+    async def handle_feedback(call: ServiceCall) -> None:
+        await _async_handle_feedback(hass, call)
+
+    hass.services.async_register(DOMAIN, SERVICE_FEEDBACK, handle_feedback, schema=FEEDBACK_SCHEMA)
+
     _setup_daily_diagnosis(hass, entry, client, entry_data)
     await _notify_first_run(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -115,8 +159,58 @@ async def async_run_diagnosis(
     except PlantLabConnectionError as err:
         raise HomeAssistantError(f"PlantLab API error: {err}") from err
 
+    for entry_data in hass.data.get(DOMAIN, {}).values():
+        if entry_data[ENTRY_KEY_CLIENT] is client:
+            entry_data[ENTRY_KEY_LAST_REQUEST_ID] = result.get("request_id")
     async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, result)
     return result
+
+
+def _feedback_entry_data(hass: HomeAssistant, entry_id: str | None) -> dict:
+    entries = hass.data.get(DOMAIN, {})
+    if entry_id:
+        if entry_id not in entries:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_entry")
+        return entries[entry_id]
+    if len(entries) != 1:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
+    return next(iter(entries.values()))
+
+
+def _wrong_parts(data: dict) -> list[dict]:
+    parts: list[dict] = list(data.get(ATTR_WRONG_PARTS) or [])
+    plant_index = int(data.get(ATTR_PLANT_INDEX, 0))
+    for part, wrong_key, correct_key in _PART_FIELDS:
+        correct = data.get(correct_key)
+        if not data.get(wrong_key) and not correct:
+            continue
+        entry = {"plant_index": plant_index, "part": part}
+        if correct:
+            entry["correct"] = correct
+        parts.append(entry)
+    return parts
+
+
+async def _async_handle_feedback(hass: HomeAssistant, call: ServiceCall) -> None:
+    entry_data = _feedback_entry_data(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    request_id = call.data.get(ATTR_REQUEST_ID) or entry_data[ENTRY_KEY_LAST_REQUEST_ID]
+    if not request_id:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_last_diagnosis")
+    is_accurate = call.data[ATTR_IS_ACCURATE]
+    wrong_parts = [] if is_accurate else _wrong_parts(call.data)
+    try:
+        await entry_data[ENTRY_KEY_CLIENT].async_send_feedback(request_id, is_accurate, wrong_parts)
+    except PlantLabAuthError as err:
+        raise HomeAssistantError(f"Authentication failed: {err}") from err
+    except PlantLabRateLimitError as err:
+        raise HomeAssistantError(str(err)) from err
+    except PlantLabFeedbackError as err:
+        key = "feedback_request_not_found" if err.code == "REQUEST_NOT_FOUND" else "invalid_feedback"
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key=key, translation_placeholders={"reason": str(err)}
+        ) from err
+    except PlantLabConnectionError as err:
+        raise HomeAssistantError(f"PlantLab API error: {err}") from err
 
 
 async def async_diagnose_camera(hass: HomeAssistant, client: PlantLabApiClient, camera_entity_id: str) -> dict:
@@ -172,6 +266,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entry_data[ENTRY_KEY_UNSUB_SCHEDULE]()
         if not hass.data[DOMAIN]:
             hass.services.async_remove(DOMAIN, SERVICE_DIAGNOSE)
+            hass.services.async_remove(DOMAIN, SERVICE_FEEDBACK)
             hass.data.pop(DOMAIN)
     return unload_ok
 

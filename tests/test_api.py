@@ -12,6 +12,7 @@ from custom_components.plantlab.api import (
     PlantLabAuthError,
     PlantLabBusyError,
     PlantLabConnectionError,
+    PlantLabFeedbackError,
     PlantLabRateLimitError,
 )
 from custom_components.plantlab.const import USER_AGENT
@@ -223,3 +224,32 @@ async def test_diagnose_503_without_busy_code_is_not_retried(mock_session, sleep
         await client.async_diagnose(b"image-bytes")
     assert mock_session.post.call_count == 1
     assert sleeps == []
+
+
+async def test_feedback_posts_exact_json(mock_session):
+    mock_session.post = AsyncMock(return_value=_make_response(201, {"success": True}))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    parts = [{"plant_index": 0, "part": "plant_type", "correct": "tomato"}, {"plant_index": 1, "part": "health"}]
+    await client.async_send_feedback("req-1", False, parts)
+    assert mock_session.post.call_args.args == (f"{MOCK_HOST}/feedback",)
+    assert mock_session.post.call_args.kwargs["json"] == {
+        "request_id": "req-1",
+        "is_accurate": False,
+        "wrong_parts": parts,
+    }
+
+
+async def test_feedback_accurate_sends_no_wrong_parts(mock_session):
+    mock_session.post = AsyncMock(return_value=_make_response(201, {"success": True}))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    await client.async_send_feedback("req-1", True, [])
+    assert mock_session.post.call_args.kwargs["json"] == {"request_id": "req-1", "is_accurate": True}
+
+
+async def test_feedback_invalid_feedback_raises_with_api_message(mock_session):
+    body = {"code": "INVALID_FEEDBACK", "error": 'correct value "x" is not valid for part "condition"'}
+    mock_session.post = AsyncMock(return_value=_make_response(400, body))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    with pytest.raises(PlantLabFeedbackError, match="not valid for part") as info:
+        await client.async_send_feedback("req-1", False, [])
+    assert info.value.code == "INVALID_FEEDBACK"

@@ -193,6 +193,73 @@
     },
     "server_busy": {
       "message": "PlantLab is busy right now. It did not diagnose the photo. Try again in a minute. This does not count against your limit."
+    },
+    "no_last_diagnosis": {
+      "message": "PlantLab has no diagnosis from this Home Assistant session to give feedback on. Run a diagnosis first, or pass request_id."
+    },
+    "choose_entry": {
+      "message": "More than one PlantLab entry is set up. Choose the entry in config_entry_id."
+    },
+    "unknown_entry": {
+      "message": "The chosen PlantLab entry does not exist."
+    },
+    "invalid_feedback": {
+      "message": "PlantLab refused the feedback: {reason}"
+    },
+    "feedback_request_not_found": {
+      "message": "PlantLab does not know this diagnosis for your account. It may be too old, or it may belong to another account."
+    }
+  },
+  "services": {
+    "feedback": {
+      "name": "Give feedback on a diagnosis",
+      "description": "Tell PlantLab whether a diagnosis was right. After a wrong answer, mark what was wrong for one plant, with the right answer if you know it. Without request_id, the last diagnosis of the chosen entry is used.",
+      "fields": {
+        "config_entry_id": {
+          "name": "PlantLab entry",
+          "description": "The PlantLab entry that made the diagnosis. Needed only when you set up more than one."
+        },
+        "request_id": {
+          "name": "Diagnosis ID",
+          "description": "The request_id of a diagnosis. Leave empty to use the last diagnosis."
+        },
+        "is_accurate": {
+          "name": "Diagnosis was right",
+          "description": "On if the diagnosis was right. Off if it was wrong."
+        },
+        "plant_index": {
+          "name": "Plant number",
+          "description": "Position of the plant in the diagnosis results. The first plant is 0."
+        },
+        "wrong_plant_type": {
+          "name": "Plant type was wrong",
+          "description": "Mark the plant type of this plant as wrong."
+        },
+        "correct_plant_type": {
+          "name": "Right plant type",
+          "description": "The right plant type, or not_sure. Marks the plant type as wrong."
+        },
+        "wrong_health": {
+          "name": "Healthy or sick was wrong",
+          "description": "Mark the healthy or sick call of this plant as wrong."
+        },
+        "correct_health": {
+          "name": "Right health",
+          "description": "healthy, sick, or not_sure. Marks the healthy or sick call as wrong."
+        },
+        "wrong_condition": {
+          "name": "Condition was wrong",
+          "description": "Mark the condition of this plant as wrong."
+        },
+        "correct_condition": {
+          "name": "Right condition",
+          "description": "The right condition name, such as nitrogen_deficiency, or not_sure. Marks the condition as wrong."
+        },
+        "wrong_parts": {
+          "name": "Several plants (advanced)",
+          "description": "A list of wrong parts for more than one plant. Each item has plant_index, part (plant_type, health or condition) and an optional correct."
+        }
+      }
     }
   }
 }

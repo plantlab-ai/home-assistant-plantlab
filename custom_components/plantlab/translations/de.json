@@ -193,6 +193,73 @@
     },
     "server_busy": {
       "message": "PlantLab ist gerade ausgelastet und hat das Foto nicht diagnostiziert. Versuche es in einer Minute erneut. Das zählt nicht zu deinem Limit."
+    },
+    "no_last_diagnosis": {
+      "message": "PlantLab hat in dieser Home-Assistant-Sitzung keine Diagnose, zu der du Feedback geben könntest. Führe zuerst eine Diagnose aus oder gib request_id an."
+    },
+    "choose_entry": {
+      "message": "Es ist mehr als ein PlantLab-Eintrag eingerichtet. Wähle den Eintrag in config_entry_id."
+    },
+    "unknown_entry": {
+      "message": "Der gewählte PlantLab-Eintrag existiert nicht."
+    },
+    "invalid_feedback": {
+      "message": "PlantLab hat das Feedback abgelehnt: {reason}"
+    },
+    "feedback_request_not_found": {
+      "message": "PlantLab kennt diese Diagnose für dein Konto nicht. Sie ist vielleicht zu alt oder gehört zu einem anderen Konto."
+    }
+  },
+  "services": {
+    "feedback": {
+      "name": "Feedback zu einer Diagnose geben",
+      "description": "Sage PlantLab, ob eine Diagnose richtig war. Bei einer falschen Diagnose markierst du für eine Pflanze, was falsch war, mit der richtigen Antwort, falls du sie kennst. Ohne request_id gilt die letzte Diagnose des gewählten Eintrags.",
+      "fields": {
+        "config_entry_id": {
+          "name": "PlantLab-Eintrag",
+          "description": "Der PlantLab-Eintrag, der die Diagnose erstellt hat. Nur nötig, wenn du mehr als einen eingerichtet hast."
+        },
+        "request_id": {
+          "name": "Diagnose-ID",
+          "description": "Die request_id einer Diagnose. Leer lassen für die letzte Diagnose."
+        },
+        "is_accurate": {
+          "name": "Diagnose war richtig",
+          "description": "An, wenn die Diagnose richtig war. Aus, wenn sie falsch war."
+        },
+        "plant_index": {
+          "name": "Pflanzennummer",
+          "description": "Position der Pflanze in den Diagnoseergebnissen. Die erste Pflanze ist 0."
+        },
+        "wrong_plant_type": {
+          "name": "Pflanzenart war falsch",
+          "description": "Markiere die Pflanzenart dieser Pflanze als falsch."
+        },
+        "correct_plant_type": {
+          "name": "Richtige Pflanzenart",
+          "description": "Die richtige Pflanzenart oder not_sure. Markiert die Pflanzenart als falsch."
+        },
+        "wrong_health": {
+          "name": "Gesund oder krank war falsch",
+          "description": "Markiere die Einstufung gesund oder krank dieser Pflanze als falsch."
+        },
+        "correct_health": {
+          "name": "Richtiger Zustand",
+          "description": "healthy, sick oder not_sure. Markiert die Einstufung gesund oder krank als falsch."
+        },
+        "wrong_condition": {
+          "name": "Problem war falsch",
+          "description": "Markiere das Problem dieser Pflanze als falsch."
+        },
+        "correct_condition": {
+          "name": "Richtiges Problem",
+          "description": "Der richtige Name des Problems, etwa nitrogen_deficiency, oder not_sure. Markiert das Problem als falsch."
+        },
+        "wrong_parts": {
+          "name": "Mehrere Pflanzen (erweitert)",
+          "description": "Eine Liste falscher Teile für mehr als eine Pflanze. Jeder Eintrag hat plant_index, part (plant_type, health oder condition) und optional correct."
+        }
+      }
     }
   }
 }

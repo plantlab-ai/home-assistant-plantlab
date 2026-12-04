@@ -44,6 +44,28 @@ response_variable: diagnosis
 
 When PlantLab answers that it is busy, the integration waits the number of seconds the server asks for (at most 30) and tries again, up to 3 tries in all. A busy answer does not count against your limit. If all 3 tries are busy, Home Assistant shows a "PlantLab is busy" error. Try again in a minute.
 
+### Feedback
+
+Call `plantlab.feedback` to tell PlantLab whether a diagnosis was right. It needs no YAML: in Developer tools, choose the action and fill the form. Without `request_id`, it uses the last diagnosis of the PlantLab entry. If you set up more than one entry, choose it in `config_entry_id`. After a restart, run a diagnosis first, or pass the `request_id` from the diagnosis response.
+
+```yaml
+# The diagnosis was right
+action: plantlab.feedback
+data:
+  is_accurate: true
+
+# Wrong: plant 0 is a tomato, and the condition is unclear
+action: plantlab.feedback
+data:
+  is_accurate: false
+  plant_index: 0
+  correct_plant_type: tomato
+  wrong_condition: true
+  correct_condition: not_sure
+```
+
+For one plant, use `plant_index` with `wrong_plant_type`, `wrong_health` and `wrong_condition`. Each part can take a right answer: `correct_plant_type` (`cannabis`, `tomato` or `not_sure`), `correct_health` (`healthy`, `sick` or `not_sure`) and `correct_condition` (a condition name or `not_sure`). A right answer marks its part as wrong. For several plants, pass `wrong_parts`, a list of items with `plant_index`, `part` (`plant_type`, `health` or `condition`) and an optional `correct`. If PlantLab refuses a value, Home Assistant shows the reason.
+
 ### Example Automation
 
 ```yaml
