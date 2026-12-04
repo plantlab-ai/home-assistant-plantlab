@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from custom_components.plantlab.api import PlantLabAuthError, PlantLabRateLimitError
+from custom_components.plantlab.api import PlantLabAuthError, PlantLabBusyError, PlantLabRateLimitError
 from custom_components.plantlab.const import DOMAIN, SERVICE_DIAGNOSE
 
 from .conftest import DIAGNOSE_RESPONSE_TOMATO_HEALTHY, DIAGNOSE_RESPONSE_UNHEALTHY
@@ -184,3 +184,18 @@ async def test_diagnose_refuses_path_outside_allowlist(hass: HomeAssistant, mock
 
     read_file.assert_not_called()
     mock_api_client.async_diagnose.assert_not_called()
+
+
+async def test_busy_error_reaches_user_as_server_busy(hass: HomeAssistant, mock_config_entry, mock_api_client):
+    mock_api_client.async_diagnose = AsyncMock(side_effect=PlantLabBusyError("busy"))
+    await _setup_integration(hass, mock_config_entry, mock_api_client)
+
+    with (
+        patch("custom_components.plantlab._read_image_file", return_value=b"fake_image"),
+        pytest.raises(HomeAssistantError, match="busy") as info,
+    ):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_DIAGNOSE, {"image_path": "/media/test.jpg"}, blocking=True, return_response=True
+        )
+
+    assert info.value.translation_key == "server_busy"

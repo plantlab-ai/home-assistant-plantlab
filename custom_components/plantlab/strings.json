@@ -190,6 +190,9 @@
     },
     "first_diagnosis_body": {
       "message": "PlantLab is set up. To get your first diagnosis, [choose a camera and a daily time]({options_url}), then press the Diagnose button. No camera? Save a photo of your plant to /media and call the plantlab.diagnose action with that file as image_path."
+    },
+    "server_busy": {
+      "message": "PlantLab is busy right now. It did not diagnose the photo. Try again in a minute. This does not count against your limit."
     }
   }
 }

@@ -1,8 +1,15 @@
 import asyncio
+import logging
 
 import aiohttp
 
 from .const import USER_AGENT
+
+_LOGGER = logging.getLogger(__name__)
+
+BUSY_MAX_ATTEMPTS = 3
+BUSY_DEFAULT_WAIT = 5
+BUSY_MAX_WAIT = 30
 
 
 class PlantLabAuthError(Exception):
@@ -50,6 +57,24 @@ async def _rate_limit_error(resp: aiohttp.ClientResponse) -> PlantLabRateLimitEr
     return PlantLabRateLimitError(f"Too many requests. {wait}")
 
 
+class PlantLabBusyError(Exception):
+    """Raised when every attempt got 503 SERVER_BUSY."""
+
+
+async def _json_body(resp: aiohttp.ClientResponse) -> dict:
+    try:
+        body = await resp.json(content_type=None)
+    except (aiohttp.ContentTypeError, ValueError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _busy_wait(resp: aiohttp.ClientResponse) -> int:
+    header = resp.headers.get("Retry-After", "")
+    wait = int(header) if header.isdigit() else BUSY_DEFAULT_WAIT
+    return min(wait, BUSY_MAX_WAIT)
+
+
 class PlantLabTierError(Exception):
     """Raised when the API returns 403 (free tier or opt-in disabled)."""
 
@@ -86,6 +111,23 @@ class PlantLabApiClient:
             raise PlantLabConnectionError(f"Unable to connect to PlantLab API at {self._host}") from err
 
     async def async_diagnose(self, image_bytes: bytes, filename: str = "snapshot.jpg") -> dict:
+        for attempt in range(1, BUSY_MAX_ATTEMPTS + 1):
+            result, wait = await self._diagnose_once(image_bytes, filename)
+            if result is not None:
+                return result
+            if attempt == BUSY_MAX_ATTEMPTS:
+                break
+            _LOGGER.info(
+                "PlantLab is busy (attempt %d of %d). Waiting %d seconds before the next try.",
+                attempt,
+                BUSY_MAX_ATTEMPTS,
+                wait,
+            )
+            await asyncio.sleep(wait)
+        raise PlantLabBusyError("PlantLab is busy")
+
+    async def _diagnose_once(self, image_bytes: bytes, filename: str) -> tuple[dict | None, int]:
+        """Return (result, 0), or (None, seconds to wait) when the API answers 503 SERVER_BUSY."""
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
         content_types = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
         content_type = content_types.get(ext, "image/jpeg")
@@ -108,8 +150,10 @@ class PlantLabApiClient:
                     raise PlantLabAuthError("Invalid API key")
                 if resp.status == 429:
                     raise await _rate_limit_error(resp)
+                if resp.status == 503 and (await _json_body(resp)).get("code") == "SERVER_BUSY":
+                    return None, _busy_wait(resp)
                 resp.raise_for_status()
-                return await resp.json()
+                return await resp.json(), 0
         except (aiohttp.ClientError, TimeoutError) as err:
             raise PlantLabConnectionError(f"Error communicating with PlantLab API: {err}") from err
 

@@ -89,6 +89,7 @@ REQUIRED_TRANSLATION_PATHS = {
     "exceptions.path_not_allowed.message",
     "exceptions.first_diagnosis_title.message",
     "exceptions.first_diagnosis_body.message",
+    "exceptions.server_busy.message",
     "entity.sensor.history_activity.name",
     "entity.sensor.history_activity.state_attributes.healthy_count_24h.name",
     "entity.sensor.history_activity.state_attributes.unhealthy_count_24h.name",

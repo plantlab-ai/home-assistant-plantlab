@@ -190,6 +190,9 @@
     },
     "first_diagnosis_body": {
       "message": "PlantLab ist eingerichtet. Für deine erste Diagnose [wähle eine Kamera und eine tägliche Uhrzeit]({options_url}) und drücke dann die Schaltfläche Diagnose. Keine Kamera? Speichere ein Foto deiner Pflanze in /media und rufe die Aktion plantlab.diagnose mit dieser Datei als image_path auf."
+    },
+    "server_busy": {
+      "message": "PlantLab ist gerade ausgelastet und hat das Foto nicht diagnostiziert. Versuche es in einer Minute erneut. Das zählt nicht zu deinem Limit."
     }
   }
 }

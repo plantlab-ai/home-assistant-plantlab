@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- When PlantLab answers that it is busy (503 `SERVER_BUSY`), the integration waits the time the server asks for (5 seconds if it does not say, at most 30) and tries again, up to 3 tries in all. A busy answer does not count against your limit. After the last try, Home Assistant shows a "PlantLab is busy" error. The button, the daily diagnosis and the action all use this.
+
 ## [0.11.0] - 2026-11-27
 
 ### Added

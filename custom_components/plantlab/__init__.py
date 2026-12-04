@@ -12,6 +12,7 @@ from homeassistant.helpers.translation import async_get_translations
 from .api import (
     PlantLabApiClient,
     PlantLabAuthError,
+    PlantLabBusyError,
     PlantLabConnectionError,
     PlantLabRateLimitError,
 )
@@ -109,6 +110,8 @@ async def async_run_diagnosis(
         raise HomeAssistantError(f"Authentication failed: {err}") from err
     except PlantLabRateLimitError as err:
         raise HomeAssistantError(str(err)) from err
+    except PlantLabBusyError as err:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="server_busy") from err
     except PlantLabConnectionError as err:
         raise HomeAssistantError(f"PlantLab API error: {err}") from err
 

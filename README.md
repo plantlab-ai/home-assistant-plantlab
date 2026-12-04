@@ -42,6 +42,8 @@ data:
 response_variable: diagnosis
 ```
 
+When PlantLab answers that it is busy, the integration waits the number of seconds the server asks for (at most 30) and tries again, up to 3 tries in all. A busy answer does not count against your limit. If all 3 tries are busy, Home Assistant shows a "PlantLab is busy" error. Try again in a minute.
+
 ### Example Automation
 
 ```yaml

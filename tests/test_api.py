@@ -10,6 +10,7 @@ import custom_components.plantlab
 from custom_components.plantlab.api import (
     PlantLabApiClient,
     PlantLabAuthError,
+    PlantLabBusyError,
     PlantLabConnectionError,
     PlantLabRateLimitError,
 )
@@ -159,3 +160,66 @@ async def test_every_request_sends_the_user_agent(mock_session):
     assert len(sent) == 3
     assert all(headers["User-Agent"] == USER_AGENT for headers in sent)
     assert all(headers["X-API-Key"] == MOCK_API_KEY for headers in sent)
+
+
+def _busy_response(retry_after: str | None = "5"):
+    response = _make_response(503, {"code": "SERVER_BUSY"})
+    response.headers = {} if retry_after is None else {"Retry-After": retry_after}
+    return response
+
+
+@pytest.fixture
+def sleeps(monkeypatch):
+    waited: list[float] = []
+
+    async def fake_sleep(seconds):
+        waited.append(seconds)
+
+    monkeypatch.setattr("custom_components.plantlab.api.asyncio.sleep", fake_sleep)
+    return waited
+
+
+async def test_diagnose_busy_then_success(mock_session, sleeps, caplog):
+    caplog.set_level("INFO", logger="custom_components.plantlab.api")
+    mock_session.post = AsyncMock(side_effect=[_busy_response("7"), _make_response(200, DIAGNOSE_RESPONSE_HEALTHY)])
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    result = await client.async_diagnose(b"image-bytes")
+    assert result["success"] is True
+    assert sleeps == [7]
+    assert mock_session.post.call_count == 2
+    assert "busy" in caplog.text
+
+
+async def test_diagnose_busy_three_times_raises_busy(mock_session, sleeps):
+    mock_session.post = AsyncMock(side_effect=[_busy_response(), _busy_response(), _busy_response()])
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    with pytest.raises(PlantLabBusyError):
+        await client.async_diagnose(b"image-bytes")
+    assert mock_session.post.call_count == 3
+    assert sleeps == [5, 5]
+
+
+@pytest.mark.parametrize("header", [None, "soon", ""])
+async def test_diagnose_busy_without_usable_retry_after_waits_five(mock_session, sleeps, header):
+    mock_session.post = AsyncMock(side_effect=[_busy_response(header), _make_response(200, DIAGNOSE_RESPONSE_HEALTHY)])
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    await client.async_diagnose(b"image-bytes")
+    assert sleeps == [5]
+
+
+async def test_diagnose_busy_wait_is_capped_at_thirty(mock_session, sleeps):
+    mock_session.post = AsyncMock(side_effect=[_busy_response("600"), _make_response(200, DIAGNOSE_RESPONSE_HEALTHY)])
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    await client.async_diagnose(b"image-bytes")
+    assert sleeps == [30]
+
+
+async def test_diagnose_503_without_busy_code_is_not_retried(mock_session, sleeps):
+    response = _make_response(503, {"code": "SERVICE_UNAVAILABLE"})
+    response.headers = {"Retry-After": "5"}
+    mock_session.post = AsyncMock(return_value=response)
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+    with pytest.raises(PlantLabConnectionError):
+        await client.async_diagnose(b"image-bytes")
+    assert mock_session.post.call_count == 1
+    assert sleeps == []
