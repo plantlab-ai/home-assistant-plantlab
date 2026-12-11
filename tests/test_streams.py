@@ -389,6 +389,11 @@ async def test_schema_5_fixtures_parse(
     assert hass.states.get("sensor.plantlab_plant_count").state == str(len(payload["results"]))
 
 
+def test_every_fixture_file_has_a_parse_case():
+    covered = {mark.args[1][i][0] for mark in test_schema_5_fixtures_parse.pytestmark for i in range(len(mark.args[1]))}
+    assert covered == {path.stem for path in FIXTURES.glob("*.json")}
+
+
 async def test_the_subject_is_read_by_subject_index_not_by_position():
     payload = {"subject_index": 1, "results": [{"is_healthy": True}, {"is_healthy": False}]}
     assert primary_plant(payload) == {"is_healthy": False}
