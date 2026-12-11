@@ -1,4 +1,5 @@
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -13,6 +14,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.plantlab import async_diagnose_stream
 from custom_components.plantlab.api import (
     PlantLabConnectionError,
     PlantLabInstallationCapError,
@@ -126,15 +128,17 @@ async def test_no_reading_in_seven_days_is_unknown(hass, mock_config_entry, mock
 
 @freeze_time(NOW)
 async def test_history_is_read_for_seven_days_and_follows_the_cursor(hass, mock_config_entry, mock_api_client):
+    probe = {"items": [], "count": 0}
     page_one = {"items": _items([1, 1, 0]), "count": 3, "next_cursor": "c1"}
     page_two = {"items": _items([0, 0, 1]), "count": 3}
-    mock_api_client.async_get_history = AsyncMock(side_effect=[page_one, page_two])
+    mock_api_client.async_get_history = AsyncMock(side_effect=[probe, page_one, page_two])
     await _setup(hass, mock_config_entry, mock_api_client)
 
     installation_id = mock_config_entry.data[CONF_INSTALLATION_ID]
     since = (NOW - timedelta(days=7)).isoformat()
     calls = mock_api_client.async_get_history.call_args_list
     assert [call.kwargs for call in calls] == [
+        {"since_iso": since, "limit": 1},
         {"since_iso": since, "limit": 1000, "installation_id": installation_id, "cursor": None},
         {"since_iso": since, "limit": 1000, "installation_id": installation_id, "cursor": "c1"},
     ]
@@ -243,7 +247,11 @@ async def test_service_sends_the_second_image_and_the_stream_id(hass, mock_confi
         await hass.services.async_call(
             DOMAIN,
             "diagnose",
-            {"image_path": "/media/a.jpg", "image_path_secondary": "/media/b.jpg"},
+            {
+                "image_path": "/media/a.jpg",
+                "image_path_secondary": "/media/b.jpg",
+                "config_entry_id": mock_config_entry.entry_id,
+            },
             blocking=True,
             return_response=True,
         )
@@ -297,7 +305,9 @@ async def test_two_streams_under_one_account_keep_separate_ids_history_and_senso
 
     by_id = {}
 
-    async def history(since_iso, limit, installation_id, cursor):
+    async def history(since_iso, limit, installation_id=None, cursor=None):
+        if installation_id is None:
+            return {"items": [], "count": 0}
         by_id.setdefault(installation_id, 0)
         by_id[installation_id] += 1
         sick = installation_id == entries[1].data[CONF_INSTALLATION_ID]
@@ -382,3 +392,139 @@ async def test_schema_5_fixtures_parse(
 async def test_the_subject_is_read_by_subject_index_not_by_position():
     payload = {"subject_index": 1, "results": [{"is_healthy": True}, {"is_healthy": False}]}
     assert primary_plant(payload) == {"is_healthy": False}
+
+
+@freeze_time(NOW)
+async def test_free_account_history_requests_carry_no_installation_id(hass, mock_config_entry, mock_api_client):
+    mock_api_client.async_get_history = AsyncMock(side_effect=PlantLabTierError("free"))
+    await _setup(hass, mock_config_entry, mock_api_client)
+
+    assert mock_api_client.async_get_history.await_count == 1
+    assert all("installation_id" not in call.kwargs for call in mock_api_client.async_get_history.call_args_list)
+
+
+@freeze_time(NOW)
+async def test_a_diagnose_tier_refusal_ends_history_reads_for_the_stream(hass, mock_config_entry, mock_api_client):
+    _history(mock_api_client, [0] * 6)
+    mock_api_client.async_diagnose = AsyncMock(
+        side_effect=[PlantLabInstallationTierError("tier"), DIAGNOSE_RESPONSE_HEALTHY]
+    )
+    hass.config_entries.async_update_entry(mock_config_entry, options={CONF_CAMERA_ENTITY: "camera.tent"})
+    await _setup(hass, mock_config_entry, mock_api_client)
+    reads_before = mock_api_client.async_get_history.await_count
+
+    with patch(CAMERA_IMAGE, new_callable=AsyncMock, return_value=b"img"):
+        await hass.services.async_call(
+            "button", SERVICE_PRESS, {"entity_id": "button.plantlab_diagnose"}, blocking=True
+        )
+    await hass.async_block_till_done()
+
+    coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]["history_coordinator"]
+    assert coordinator.has_history is False
+    assert coordinator.update_interval is None
+    assert mock_api_client.async_get_history.await_count == reads_before
+    assert hass.states.get(HEALTH).state == "smoothing_needs_paid_plan"
+
+
+async def test_the_action_for_a_pair_camera_sends_the_second_camera_and_the_stream_id(
+    hass, mock_config_entry, mock_api_client
+):
+    _history(mock_api_client, [0] * 6)
+    options = {CONF_CAMERA_ENTITY: "camera.above", CONF_CAMERA_SECONDARY: "camera.below"}
+    hass.config_entries.async_update_entry(mock_config_entry, options=options)
+    await _setup(hass, mock_config_entry, mock_api_client)
+
+    images = {"camera.above": b"above", "camera.below": b"below"}
+    with patch(CAMERA_IMAGE, new_callable=AsyncMock, side_effect=lambda _hass, entity: images[entity]):
+        await hass.services.async_call(
+            DOMAIN, "diagnose", {"entity_id": "camera.above"}, blocking=True, return_response=True
+        )
+
+    mock_api_client.async_diagnose.assert_awaited_once_with(
+        b"above",
+        filename="snapshot.jpg",
+        secondary=b"below",
+        secondary_filename="snapshot.jpg",
+        installation_id=mock_config_entry.data[CONF_INSTALLATION_ID],
+    )
+
+
+async def test_the_action_for_another_camera_stays_out_of_the_stream(hass, mock_config_entry, mock_api_client):
+    _history(mock_api_client, [0] * 6)
+    options = {CONF_CAMERA_ENTITY: "camera.above", CONF_CAMERA_SECONDARY: "camera.below"}
+    hass.config_entries.async_update_entry(mock_config_entry, options=options)
+    await _setup(hass, mock_config_entry, mock_api_client)
+
+    with patch(CAMERA_IMAGE, new_callable=AsyncMock, return_value=b"other"):
+        await hass.services.async_call(
+            DOMAIN, "diagnose", {"entity_id": "camera.other"}, blocking=True, return_response=True
+        )
+
+    mock_api_client.async_diagnose.assert_awaited_once_with(b"other", filename="snapshot.jpg")
+
+
+async def test_the_allowlist_check_and_the_file_read_run_off_the_event_loop(hass, mock_config_entry, mock_api_client):
+    await async_process_ha_core_config(hass, {"media_dirs": {"local": "/media"}})
+    _history(mock_api_client, [0] * 6)
+    await _setup(hass, mock_config_entry, mock_api_client)
+    loop_thread = threading.get_ident()
+    seen = []
+
+    def read(path):
+        seen.append(threading.get_ident())
+        return b"img"
+
+    real_is_allowed = hass.config.is_allowed_path
+
+    def is_allowed(path):
+        seen.append(threading.get_ident())
+        return real_is_allowed(path)
+
+    with (
+        patch("custom_components.plantlab._read_image_file", side_effect=read),
+        patch.object(hass.config, "is_allowed_path", side_effect=is_allowed),
+    ):
+        await hass.services.async_call(
+            DOMAIN, "diagnose", {"image_path": "/media/a.jpg"}, blocking=True, return_response=True
+        )
+
+    assert len(seen) == 2
+    assert loop_thread not in seen
+
+
+async def test_a_capture_that_straddles_an_unload_is_dropped(hass, mock_config_entry, mock_api_client):
+    _history(mock_api_client, [0] * 6)
+    options = {CONF_CAMERA_ENTITY: "camera.above", CONF_CAMERA_SECONDARY: "camera.below"}
+    hass.config_entries.async_update_entry(mock_config_entry, options=options)
+    await _setup(hass, mock_config_entry, mock_api_client)
+    entry = mock_config_entry
+
+    async def capture(_hass, entity):
+        if entity == "camera.above":
+            await hass.config_entries.async_unload(entry.entry_id)
+        return b"img"
+
+    with (
+        patch(CAMERA_IMAGE, new_callable=AsyncMock, side_effect=capture),
+        pytest.raises(HomeAssistantError, match="reloaded"),
+    ):
+        await async_diagnose_stream(hass, entry)
+
+    mock_api_client.async_diagnose.assert_not_awaited()
+
+
+async def test_a_scheduled_run_for_an_unloaded_entry_does_not_raise_a_key_error(
+    hass, mock_config_entry, mock_api_client
+):
+    _history(mock_api_client, [0] * 6)
+    hass.config_entries.async_update_entry(mock_config_entry, options={CONF_CAMERA_ENTITY: "camera.tent"})
+    await _setup(hass, mock_config_entry, mock_api_client)
+    await hass.config_entries.async_unload(mock_config_entry.entry_id)
+
+    with pytest.raises(HomeAssistantError, match="not loaded"):
+        await async_diagnose_stream(hass, mock_config_entry)
+
+
+def test_the_manifest_version_is_bumped_for_the_new_entities():
+    manifest = json.loads((Path(__file__).parents[1] / "custom_components" / "plantlab" / "manifest.json").read_text())
+    assert manifest["version"] == "0.13.0"

@@ -68,7 +68,6 @@ ENTRY_KEY_UNSUB_SCHEDULE = "unsub_schedule"
 ENTRY_KEY_LAST_REQUEST_ID = "last_request_id"
 ENTRY_KEY_ENTRY_ID = "entry_id"
 ENTRY_KEY_INSTALLATION_ID = "installation_id"
-ENTRY_KEY_INSTALLATION_REFUSED = "installation_refused"
 
 ATTR_ENTITY_ID_SECONDARY = "entity_id_secondary"
 ATTR_IMAGE_PATH_SECONDARY = "image_path_secondary"
@@ -127,7 +126,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ENTRY_KEY_LAST_REQUEST_ID: None,
         ENTRY_KEY_ENTRY_ID: entry.entry_id,
         ENTRY_KEY_INSTALLATION_ID: installation_id,
-        ENTRY_KEY_INSTALLATION_REFUSED: False,
     }
     hass.data[DOMAIN][entry.entry_id] = entry_data
 
@@ -140,16 +138,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not entity_id and not image_path:
             raise ServiceValidationError("Must provide either entity_id (camera) or image_path")
 
-        target = _diagnose_entry_data(hass, call.data.get(ATTR_CONFIG_ENTRY_ID), entity_id)
+        target, in_stream = _diagnose_target(hass, call.data.get(ATTR_CONFIG_ENTRY_ID), entity_id)
+        secondary_entity = call.data.get(ATTR_ENTITY_ID_SECONDARY)
+        secondary_path = call.data.get(ATTR_IMAGE_PATH_SECONDARY)
+        if in_stream and not secondary_entity and not secondary_path:
+            secondary_entity = _entry_options(hass, target[ENTRY_KEY_ENTRY_ID]).get(CONF_CAMERA_SECONDARY)
+
         image_bytes, filename = await _get_image(hass, entity_id, image_path)
         secondary = None
         secondary_filename = "snapshot.jpg"
-        secondary_entity = call.data.get(ATTR_ENTITY_ID_SECONDARY)
-        secondary_path = call.data.get(ATTR_IMAGE_PATH_SECONDARY)
         if secondary_entity or secondary_path:
             secondary, secondary_filename = await _get_image(hass, secondary_entity, secondary_path)
 
-        return await async_run_diagnosis(hass, target, image_bytes, filename, secondary, secondary_filename)
+        return await async_run_diagnosis(
+            hass, target, image_bytes, filename, secondary, secondary_filename, in_stream=in_stream
+        )
 
     if not hass.services.has_service(DOMAIN, SERVICE_DIAGNOSE):
         hass.services.async_register(
@@ -178,7 +181,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 def _stream_installation_id(entry_data: dict) -> str | None:
-    if entry_data[ENTRY_KEY_INSTALLATION_REFUSED] or not entry_data[ENTRY_KEY_HISTORY_COORDINATOR].has_history:
+    if not entry_data[ENTRY_KEY_HISTORY_COORDINATOR].has_history:
         return None
     return entry_data[ENTRY_KEY_INSTALLATION_ID]
 
@@ -194,8 +197,11 @@ async def async_run_diagnosis(
     filename: str,
     secondary: bytes | None = None,
     secondary_filename: str = "snapshot.jpg",
+    in_stream: bool = True,
 ) -> dict:
-    """Send the image or image pair of one stream to PlantLab and update the sensors. Shared by the service, the button, and the schedule."""
+    """Send the image or image pair to PlantLab and update the sensors. Shared by the service, the button, and the schedule.
+
+    An ad hoc diagnosis (in_stream False) carries no installation_id, so it stays out of the stream's history."""
     client = entry_data[ENTRY_KEY_CLIENT]
     images = [(image_bytes, filename)]
     if secondary is not None:
@@ -208,14 +214,14 @@ async def async_run_diagnosis(
         secondary, secondary_filename = images[1]
         kwargs["secondary"] = secondary
         kwargs["secondary_filename"] = secondary_filename
-    installation_id = _stream_installation_id(entry_data)
+    installation_id = _stream_installation_id(entry_data) if in_stream else None
     if installation_id:
         kwargs["installation_id"] = installation_id
     try:
         try:
             result = await client.async_diagnose(image_bytes, **kwargs)
         except PlantLabInstallationTierError:
-            entry_data[ENTRY_KEY_INSTALLATION_REFUSED] = True
+            entry_data[ENTRY_KEY_HISTORY_COORDINATOR].mark_installation_refused()
             kwargs.pop("installation_id", None)
             result = await client.async_diagnose(image_bytes, **kwargs)
     except PlantLabInstallationCapError as err:
@@ -244,20 +250,21 @@ async def async_run_diagnosis(
     return result
 
 
-def _diagnose_entry_data(hass: HomeAssistant, entry_id: str | None, camera_entity_id: str | None) -> dict:
+def _diagnose_target(hass: HomeAssistant, entry_id: str | None, camera_entity_id: str | None) -> tuple[dict, bool]:
+    """Return the entry to diagnose with and whether the diagnosis belongs to one of its streams."""
     entries = hass.data.get(DOMAIN, {})
     if entry_id:
-        return _feedback_entry_data(hass, entry_id)
-    if len(entries) == 1:
-        return next(iter(entries.values()))
+        return _feedback_entry_data(hass, entry_id), True
     matches = [
         entry_data
         for config_entry_id, entry_data in entries.items()
         if camera_entity_id and _entry_options(hass, config_entry_id).get(CONF_CAMERA_ENTITY) == camera_entity_id
     ]
-    if len(matches) != 1:
-        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
-    return matches[0]
+    if len(matches) == 1:
+        return matches[0], True
+    if not matches and len(entries) == 1:
+        return next(iter(entries.values())), False
+    raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
 
 
 def _entry_options(hass: HomeAssistant, entry_id: str) -> dict:
@@ -315,15 +322,17 @@ async def _async_handle_feedback(hass: HomeAssistant, call: ServiceCall) -> None
 
 
 async def async_diagnose_stream(hass: HomeAssistant, entry: ConfigEntry) -> dict:
+    entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if entry_data is None:
+        raise HomeAssistantError("The PlantLab entry is not loaded")
     camera_entity_id = entry.options[CONF_CAMERA_ENTITY]
-    image_bytes = await _get_image_from_camera(hass, camera_entity_id)
-    secondary = None
     secondary_entity_id = entry.options.get(CONF_CAMERA_SECONDARY)
-    if secondary_entity_id:
-        secondary = await _get_image_from_camera(hass, secondary_entity_id)
-    return await async_run_diagnosis(
-        hass, hass.data[DOMAIN][entry.entry_id], image_bytes, "snapshot.jpg", secondary, "snapshot.jpg"
-    )
+
+    image_bytes = await _get_image_from_camera(hass, camera_entity_id)
+    secondary = await _get_image_from_camera(hass, secondary_entity_id) if secondary_entity_id else None
+    if hass.data.get(DOMAIN, {}).get(entry.entry_id) is not entry_data:
+        raise HomeAssistantError("The PlantLab entry was reloaded during the capture, so the photos were dropped")
+    return await async_run_diagnosis(hass, entry_data, image_bytes, "snapshot.jpg", secondary, "snapshot.jpg")
 
 
 def _setup_schedules(hass: HomeAssistant, entry: ConfigEntry, entry_data: dict) -> None:
@@ -392,14 +401,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _get_image(hass: HomeAssistant, entity_id: str | None, image_path: str | None) -> tuple[bytes, str]:
     if entity_id:
         return await _get_image_from_camera(hass, entity_id), "snapshot.jpg"
-    if not hass.config.is_allowed_path(image_path):
+    image_bytes = await hass.async_add_executor_job(_read_allowed_image_file, hass, image_path)
+    return image_bytes, image_path.rsplit("/", 1)[-1] if "/" in image_path else image_path
+
+
+def _read_allowed_image_file(hass: HomeAssistant, path: str) -> bytes:
+    if not hass.config.is_allowed_path(path):
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="path_not_allowed",
-            translation_placeholders={"path": image_path},
+            translation_placeholders={"path": path},
         )
-    image_bytes = await hass.async_add_executor_job(_read_image_file, image_path)
-    return image_bytes, image_path.rsplit("/", 1)[-1] if "/" in image_path else image_path
+    return _read_image_file(path)
 
 
 async def _get_image_from_camera(hass: HomeAssistant, entity_id: str) -> bytes:

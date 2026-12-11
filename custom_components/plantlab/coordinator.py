@@ -121,12 +121,22 @@ class HistoryCoordinator(DataUpdateCoordinator[HistoryData]):
         self._config = config or SmoothingConfig()
         self._tier_unavailable_logged = False
         self._failed_polls = 0
+        self._history_confirmed = False
 
     @property
     def has_history(self) -> bool:
         return self.data is not None and not self.data.tier_unavailable
 
+    def mark_installation_refused(self) -> None:
+        """/diagnose refused installation_id: the stream has no history, so read none and send no ID."""
+        self.update_interval = None
+        self._history_confirmed = False
+        self.async_set_updated_data(HistoryData.unavailable())
+
     async def _fetch_items(self, since: str) -> list[dict]:
+        if not self._history_confirmed:
+            await self._client.async_get_history(since_iso=since, limit=1)
+            self._history_confirmed = True
         items: list[dict] = []
         cursor: str | None = None
         for _ in range(_MAX_HISTORY_PAGES):
@@ -150,6 +160,7 @@ class HistoryCoordinator(DataUpdateCoordinator[HistoryData]):
             raise ConfigEntryAuthFailed("PlantLab API key is invalid") from err
         except PlantLabTierError:
             self.update_interval = None
+            self._history_confirmed = False
             self._failed_polls = 0
             if not self._tier_unavailable_logged:
                 _LOGGER.info(

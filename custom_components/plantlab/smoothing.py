@@ -88,24 +88,28 @@ def parse_readings(items: list[dict]) -> list[Reading]:
     return readings
 
 
-def _step(state: str, readings: list[Reading], i: int, config: SmoothingConfig) -> str:
-    now = readings[i].at
-    last = readings[max(0, i - config.sick_window + 1) : i + 1]
+def _step(state: str, readings: list[Reading], i: int, config: SmoothingConfig, now: datetime | None = None) -> str:
+    """Evaluate the rule at `now` (default: the time of reading i) over the readings up to and including i."""
+    now = now or readings[i].at
     day_start = now - timedelta(hours=config.warn_window_hours)
     start = i
     while start > 0 and readings[start - 1].at > day_start:
         start -= 1
     last_day = readings[start : i + 1]
+    if len(last_day) < config.min_readings:
+        return state
+    last = readings[max(0, i - config.sick_window + 1) : i + 1]
     flagged = sum(r.sick for r in last)
     flagged_day = sum(r.sick for r in last_day)
-    sick_window_full = len(last) == config.sick_window and now - last[0].at <= timedelta(hours=config.sick_span_hours)
+    window_full = len(last) == config.sick_window
+    within_span = now - last[0].at <= timedelta(hours=config.sick_span_hours)
 
-    if state != STATE_SICK and sick_window_full and flagged >= config.sick_enter:
+    if state != STATE_SICK and window_full and within_span and flagged >= config.sick_enter:
         state = STATE_SICK
-    elif state == STATE_SICK and sick_window_full and flagged <= config.sick_leave:
+    elif state == STATE_SICK and window_full and flagged <= config.sick_leave:
         state = STATE_HEALTHY
 
-    if state != STATE_SICK and len(last_day) >= config.min_readings:
+    if state != STATE_SICK:
         share = flagged_day / len(last_day)
         if flagged_day >= config.warn_enter_count and share >= config.warn_enter_share - _SHARE_EPSILON:
             state = STATE_WARNING
@@ -128,24 +132,25 @@ def _vote_class(sick_day: list[Reading]) -> str | None:
 
 
 def smooth(readings: list[Reading], now: datetime, config: SmoothingConfig) -> Smoothed:
+    """Replay the readings of the last 7 days, then evaluate the rule once more at `now`."""
     history_start = now - timedelta(days=HISTORY_DAYS)
-    readings = [r for r in readings if r.at > history_start]
-    day_start = now - timedelta(hours=24)
-    last_day = [r for r in readings if r.at > day_start]
-    sick_day = [r for r in last_day if r.sick]
-    sick_7d = sum(r.sick for r in readings)
+    readings = [r for r in readings if history_start < r.at <= now]
     if not readings:
         return Smoothed(STATE_UNKNOWN, None, False, 0, 0, 0)
 
     state = STATE_HEALTHY
     for i in range(len(readings)):
         state = _step(state, readings, i, config)
-    voted = _vote_class(sick_day) if state in (STATE_SICK, STATE_WARNING) else None
+    state = _step(state, readings, len(readings) - 1, config, now)
+
+    window_start = now - timedelta(hours=config.warn_window_hours)
+    stale = sum(r.at > window_start for r in readings) < config.min_readings
+    sick_day = [r for r in readings if r.sick and r.at > now - timedelta(hours=24)]
     return Smoothed(
         state=state,
-        class_id=voted,
-        stale=len(last_day) < config.min_readings,
-        readings_24h=len(last_day),
+        class_id=_vote_class(sick_day),
+        stale=stale,
+        readings_24h=sum(r.at > now - timedelta(hours=24) for r in readings),
         sick_24h=len(sick_day),
-        sick_7d=sick_7d,
+        sick_7d=sum(r.sick for r in readings),
     )

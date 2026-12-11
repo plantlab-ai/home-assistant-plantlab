@@ -163,6 +163,68 @@ def test_class_ignores_sick_readings_older_than_a_day():
     assert smooth(old + recent, NOW, SmoothingConfig()).class_id == "new"
 
 
+def _aged(*pairs: tuple[float, bool]) -> list[Reading]:
+    return [
+        Reading(NOW - timedelta(hours=age), sick, "nitrogen_deficiency" if sick else "healthy") for age, sick in pairs
+    ]
+
+
+def test_a_warning_clears_when_its_readings_age_out_of_the_window():
+    readings = _aged((25, True), (23, True), (22, True), (21, False))
+    result = smooth(readings, NOW, SmoothingConfig())
+    assert result.state == STATE_HEALTHY
+    assert result.stale is False
+
+
+def test_sick_does_not_recover_on_sparse_data():
+    latched = _aged(*[(a, True) for a in (165, 164, 163, 162, 161, 160)])
+    healthy = _aged(*[(a, False) for a in (120, 100, 80, 60, 30, 0)])
+    result = smooth(latched + healthy, NOW, SmoothingConfig())
+    assert result.state == STATE_SICK
+    assert result.stale is True
+
+
+def test_a_recovery_stands_when_the_window_was_dense_at_the_time_it_happened():
+    latched = _aged(*[(a, True) for a in (100, 99, 98, 97, 96, 95)])
+    healthy = _aged(*[(a, False) for a in (48, 47, 40, 33, 26, 0)])
+    result = smooth(latched + healthy, NOW, SmoothingConfig())
+    assert result.state == STATE_HEALTHY
+    assert result.stale is True
+
+
+def test_sick_recovers_on_the_last_six_once_three_readings_lie_in_the_last_day():
+    latched = _aged(*[(a, True) for a in (130, 129, 128, 127, 126, 125)])
+    healthy = _aged(*[(a, False) for a in (62, 52, 42, 19, 8, 0)])
+    result = smooth(latched + healthy, NOW, SmoothingConfig())
+    assert result.state == STATE_HEALTHY
+    assert result.stale is False
+
+
+def test_the_48_hour_span_applies_to_entering_sick_only():
+    spread = _aged(*[(a, True) for a in (100, 80, 60, 40, 20, 0)])
+    assert smooth(spread, NOW, SmoothingConfig()).state != STATE_SICK
+    latched = _aged(*[(a, True) for a in (200, 199, 198, 197, 196, 195)])
+    slow_recovery = _aged(*[(a, False) for a in (140, 100, 60, 20, 10, 0)])
+    assert smooth(latched + slow_recovery, NOW, SmoothingConfig()).state == STATE_HEALTHY
+
+
+def test_scattered_sick_readings_still_vote_for_a_class():
+    flags = [0] * 24
+    for i in (3, 10, 17):
+        flags[i] = 1
+    result = smooth(_hourly(flags), NOW, SmoothingConfig())
+    assert result.state == STATE_HEALTHY
+    assert result.class_id == "nitrogen_deficiency"
+
+
+def test_a_longer_warning_window_uses_one_minimum_for_state_and_stale():
+    config = SmoothingConfig(warn_window_hours=48)
+    result = smooth(_aged((30, True), (29, True), (28, True)), NOW, config)
+    assert (result.state, result.stale, result.sick_24h) == (STATE_WARNING, False, 0)
+    result = smooth(_aged((30, True), (29, True)), NOW, config)
+    assert (result.state, result.stale) == (STATE_HEALTHY, True)
+
+
 def test_healthy_state_has_no_class():
     assert smooth(_hourly([0] * 10), NOW, SmoothingConfig()).class_id is None
 

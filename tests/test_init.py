@@ -55,7 +55,7 @@ async def test_runtime_history_auth_error_starts_one_reauth_and_stops_polling(ha
         await hass.async_block_till_done()
         coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]["history_coordinator"]
         assert coordinator._unsub_refresh is not None
-        assert mock_api_client.async_get_history.await_count == 1
+        assert mock_api_client.async_get_history.await_count == 2
 
         mock_api_client.async_get_history.side_effect = PlantLabAuthError("Invalid API key")
         await coordinator.async_refresh()
@@ -67,4 +67,4 @@ async def test_runtime_history_auth_error_starts_one_reauth_and_stops_polling(ha
     assert progress[0]["context"]["entry_id"] == mock_config_entry.entry_id
     assert coordinator._unsub_refresh is None
     assert coordinator.update_interval == HISTORY_POLL_INTERVAL
-    assert mock_api_client.async_get_history.await_count == 2
+    assert mock_api_client.async_get_history.await_count == 3
