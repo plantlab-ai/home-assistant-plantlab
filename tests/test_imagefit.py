@@ -83,3 +83,10 @@ async def test_the_sent_pair_fits_the_body(hass: HomeAssistant, mock_config_entr
 
     call = mock_api_client.async_diagnose.await_args
     assert len(call.args[0]) + len(call.kwargs["secondary"]) + MULTIPART_RESERVE <= REQUEST_BODY_LIMIT
+
+
+def test_one_4_mb_frame_passes_unchanged_alone_and_in_a_pair():
+    data = _jpeg(640, 480, pad=4_000_000)
+    assert 3_900_000 < len(data) < 4_200_000
+    assert fit_images([(data, "a.jpg")]) == [(data, "a.jpg")]
+    assert fit_images([(data, "a.jpg"), (data, "b.jpg")]) == [(data, "a.jpg"), (data, "b.jpg")]
