@@ -13,6 +13,10 @@ from .response import detected_species, has_diagnosis, is_suspected, prediction_
 SIGNAL_DIAGNOSIS_UPDATE = f"{DOMAIN}_diagnosis_update"
 
 
+def diagnosis_signal(entry_id: str) -> str:
+    return f"{SIGNAL_DIAGNOSIS_UPDATE}_{entry_id}"
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -35,20 +39,29 @@ async def async_setup_entry(
             PlantLabPlantCountSensor(entry),
             PlantLabEngineVersionSensor(entry),
             PlantLabHistoryActivitySensor(entry, history_coordinator),
+            PlantLabSmoothedHealthSensor(entry, history_coordinator),
+            PlantLabSmoothedClassSensor(entry, history_coordinator),
+            PlantLabSickCountSensor(entry, history_coordinator, "sick_24h"),
+            PlantLabSickCountSensor(entry, history_coordinator, "sick_7d"),
         ]
     )
 
 
 def primary_plant(data: dict | None) -> dict:
-    """The first diagnosed plant in a diagnose response.
+    """The subject plant of a diagnose response.
 
-    PlantLab returns one diagnosis per detected plant under ``results``; the
-    sensors here surface the first (primary) plant. An empty ``results`` (an
+    Schema 5.0.0 names the subject in ``subject_index``. For a two-view request
+    it is the combined plant of both views. An empty ``results`` (an
     out-of-scope image) yields an empty dict."""
     if not data:
         return {}
     results = data.get("results")
-    return results[0] if results else {}
+    if not results:
+        return {}
+    index = data.get("subject_index")
+    if isinstance(index, int) and 0 <= index < len(results):
+        return results[index]
+    return results[0]
 
 
 # Reliability label thresholds. Stage 2 emits a continuous score in [0, 1];
@@ -86,7 +99,7 @@ class PlantLabBaseSensor(SensorEntity):
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
-                SIGNAL_DIAGNOSIS_UPDATE,
+                diagnosis_signal(self._entry.entry_id),
                 self._handle_diagnosis_update,
             )
         )
@@ -127,6 +140,8 @@ class PlantLabHealthSensor(PlantLabBaseSensor):
             "species_name": self._diagnosis_data.get("species_name"),
             "in_scope": self._diagnosis_data.get("in_scope"),
             "routed_reason": self._diagnosis_data.get("routed_reason"),
+            "verdict": self._diagnosis_data.get("verdict"),
+            "views_scored": self._diagnosis_data.get("views_scored"),
         }
 
 
@@ -463,3 +478,91 @@ class PlantLabHistoryActivitySensor(CoordinatorEntity[HistoryCoordinator], Senso
         if data.last_diagnosed_at is not None:
             attrs["last_diagnosed_at"] = data.last_diagnosed_at
         return attrs
+
+
+SMOOTHING_NEEDS_PAID_PLAN = "smoothing_needs_paid_plan"
+
+
+class PlantLabSmoothingSensor(CoordinatorEntity[HistoryCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+
+    def __init__(self, entry: ConfigEntry, coordinator: HistoryCoordinator, key: str) -> None:
+        super().__init__(coordinator)
+        self._entry = entry
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": "PlantLab",
+            "manufacturer": "PlantLab AI",
+        }
+
+    @property
+    def available(self) -> bool:
+        data: HistoryData | None = self.coordinator.data
+        if data is not None and data.tier_unavailable:
+            return False
+        return super().available and data is not None
+
+    @property
+    def needs_paid_plan(self) -> bool:
+        data: HistoryData | None = self.coordinator.data
+        return data is not None and data.tier_unavailable
+
+    @property
+    def _smoothed(self):
+        return self.coordinator.data.smoothed
+
+
+class PlantLabSmoothedHealthSensor(PlantLabSmoothingSensor):
+    _attr_icon = "mdi:leaf-circle"
+
+    def __init__(self, entry: ConfigEntry, coordinator: HistoryCoordinator) -> None:
+        super().__init__(entry, coordinator, "smoothed_health")
+
+    @property
+    def available(self) -> bool:
+        return self.needs_paid_plan or super().available
+
+    @property
+    def native_value(self) -> str | None:
+        return SMOOTHING_NEEDS_PAID_PLAN if self.needs_paid_plan else self._smoothed.state
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        if self.needs_paid_plan:
+            return {"reason": SMOOTHING_NEEDS_PAID_PLAN}
+        smoothed = self._smoothed
+        return {
+            "smoothed_class": smoothed.class_id,
+            "stale": smoothed.stale,
+            "readings_24h": smoothed.readings_24h,
+            "sick_24h": smoothed.sick_24h,
+            "sick_7d": smoothed.sick_7d,
+        }
+
+
+class PlantLabSmoothedClassSensor(PlantLabSmoothingSensor):
+    _attr_icon = "mdi:sprout"
+
+    def __init__(self, entry: ConfigEntry, coordinator: HistoryCoordinator) -> None:
+        super().__init__(entry, coordinator, "smoothed_class")
+
+    @property
+    def native_value(self) -> str | None:
+        if not self.available:
+            return None
+        return self._smoothed.class_id or "none"
+
+
+class PlantLabSickCountSensor(PlantLabSmoothingSensor):
+    _attr_icon = "mdi:counter"
+    _attr_state_class = "measurement"
+
+    def __init__(self, entry: ConfigEntry, coordinator: HistoryCoordinator, key: str) -> None:
+        super().__init__(entry, coordinator, key)
+        self._key = key
+
+    @property
+    def native_value(self) -> int | None:
+        return getattr(self._smoothed, self._key) if self.available else None

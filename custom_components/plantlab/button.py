@@ -29,7 +29,7 @@ class PlantLabDiagnoseButton(ButtonEntity):
         }
 
     async def async_press(self) -> None:
-        from . import ENTRY_KEY_CLIENT, async_diagnose_camera
+        from . import async_diagnose_stream
 
         camera_entity_id = self._entry.options.get(CONF_CAMERA_ENTITY)
         if not camera_entity_id:
@@ -37,5 +37,4 @@ class PlantLabDiagnoseButton(ButtonEntity):
                 translation_domain=DOMAIN,
                 translation_key="no_camera_selected",
             )
-        client = self.hass.data[DOMAIN][self._entry.entry_id][ENTRY_KEY_CLIENT]
-        await async_diagnose_camera(self.hass, client, camera_entity_id)
+        await async_diagnose_stream(self.hass, self._entry)

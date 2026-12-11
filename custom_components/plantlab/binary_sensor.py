@@ -9,7 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .response import has_diagnosis, is_suspected
-from .sensor import SIGNAL_DIAGNOSIS_UPDATE, primary_plant
+from .sensor import diagnosis_signal, primary_plant
 
 
 async def async_setup_entry(
@@ -86,7 +86,7 @@ class PlantLabProblemSensor(BinarySensorEntity):
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
-                SIGNAL_DIAGNOSIS_UPDATE,
+                diagnosis_signal(self._entry.entry_id),
                 self._handle_diagnosis_update,
             )
         )

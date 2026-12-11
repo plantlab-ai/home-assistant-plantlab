@@ -10,7 +10,7 @@ from custom_components.plantlab.coordinator import (
 )
 
 
-def test_history_counts_health_only_for_items_that_carry_it():
+def test_history_counts_only_rows_that_carry_a_verdict():
     from datetime import UTC, datetime
 
     from custom_components.plantlab.coordinator import _compute_history_data
@@ -23,7 +23,7 @@ def test_history_counts_health_only_for_items_that_carry_it():
         {"created_at": now, "species": None},
     ]
     data = _compute_history_data(items)
-    assert data.count_24h == 4
+    assert data.count_24h == 3
     assert data.healthy_count_24h == 2
     assert data.unhealthy_count_24h == 1
 

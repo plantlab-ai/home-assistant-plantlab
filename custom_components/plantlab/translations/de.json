@@ -148,7 +148,35 @@
           "last_diagnosed_at": {"name": "Letzte Diagnose"},
           "tier_unavailable": {"name": "Tarif nicht verfügbar"}
         }
+      },
+      "smoothed_health": {
+        "name": "Geglättete Gesundheit",
+        "state": {
+          "healthy": "Gesund",
+          "warning": "Warnung",
+          "smoothing_needs_paid_plan": "Glättung braucht einen bezahlten Tarif",
+          "sick": "Krank"
+        },
+        "state_attributes": {
+          "smoothed_class": {"name": "Geglättetes Problem"},
+          "stale": {"name": "Veraltet"},
+          "readings_24h": {"name": "Messungen (24 h)"},
+          "sick_24h": {"name": "Kranke Messungen (24 h)"},
+          "sick_7d": {"name": "Kranke Messungen (7 T)"},
+          "reason": {"name": "Grund"}
+        }
+      },
+      "smoothed_class": {
+        "name": "Geglättetes Problem",
+        "state": {"none": "Keines"}
+      },
+      "sick_24h": {
+        "name": "Kranke Messungen (24 h)"
+      },
+      "sick_7d": {
+        "name": "Kranke Messungen (7 T)"
       }
+
     },
     "button": {
       "diagnose": {
@@ -169,16 +197,44 @@
   "options": {
     "step": {
       "init": {
-        "title": "Erste Diagnose",
-        "description": "Wähle eine Kamera für die Schaltfläche Diagnose. Lege zusätzlich eine Uhrzeit fest, um diese Kamera einmal täglich zu diagnostizieren. Lass beides leer, um nur mit der Aktion plantlab.diagnose zu diagnostizieren.",
+        "title": "Kamerastrom",
+        "description": "Wähle eine Kamera für die Schaltfläche Diagnose. Füge eine zweite Kamera hinzu, um beide Ansichten einer Pflanze in einer Anfrage zu senden. Lege eine Uhrzeit für eine tägliche Diagnose fest, ein Intervall in Minuten für Diagnosen über den ganzen Tag, oder beides. Die Glättung braucht einen bezahlten Tarif und liest den Verlauf dieses Stroms. Lass die Kamera leer, um nur mit der Aktion plantlab.diagnose zu diagnostizieren.",
         "data": {
           "camera_entity": "Kamera",
-          "daily_time": "Uhrzeit der täglichen Diagnose"
+          "camera_secondary": "Zweite Kamera (optional)",
+          "daily_time": "Uhrzeit der täglichen Diagnose",
+          "interval_minutes": "Diagnoseintervall in Minuten"
+        },
+        "sections": {
+          "smoothing": {
+            "name": "Glättung",
+            "description": "Die Glättung macht aus dem Verlauf dieses Stroms einen ruhigen Zustand. Krank zeigt sie nur, wenn ein Trend es stützt. Krank beginnt, wenn genug der letzten Messungen krank sind. Warnung beginnt, wenn kranke Messungen im Warnfenster wiederkehren.",
+            "data": {
+              "sick_enter_count": "Kranke Messungen, die Krank auslösen",
+              "sick_window_readings": "Messungen in der Krank-Prüfung",
+              "sick_span_hours": "Stunden, in die die Krank-Prüfung passen muss",
+              "sick_leave_count": "Höchstens so viele kranke Messungen, um Krank zu beenden",
+              "warn_enter_count": "Kranke Messungen, die eine Warnung auslösen",
+              "warn_enter_share": "Anteil kranker Messungen, der eine Warnung auslöst",
+              "warn_leave_share": "Anteil kranker Messungen, unter dem eine Warnung endet",
+              "warn_window_hours": "Warnfenster in Stunden",
+              "min_readings_in_window": "Mindestzahl Messungen im Warnfenster für eine Zustandsänderung"
+            }
+          }
         }
       }
     }
   },
+  "issues": {
+    "installation_cap_reached": {
+      "title": "PlantLab-Kamerastrom-Limit erreicht",
+      "description": "Dein PlantLab-Tarif erlaubt eine feste Zahl von Kameraströmen, und ein Strom dieses Home Assistant wurde abgelehnt. PlantLab hat dessen Fotos nicht diagnostiziert. Entferne einen Strom, den du nicht mehr nutzt, oder wechsle zu einem Tarif mit mehr Strömen. Dieser Hinweis verschwindet nach der nächsten erfolgreichen Diagnose."
+    }
+  },
   "exceptions": {
+    "installation_cap_reached": {
+      "message": "PlantLab hat diesen Kamerastrom abgelehnt, weil dein Tarif keinen freien Strom mehr hat. Die Fotos wurden nicht diagnostiziert."
+    },
     "path_not_allowed": {
       "message": "PlantLab kann {path} nicht lesen. Speichere das Bild in einem Ordner, den Home Assistant erlaubt, etwa /media, oder füge den Ordner zu allowlist_external_dirs hinzu."
     },

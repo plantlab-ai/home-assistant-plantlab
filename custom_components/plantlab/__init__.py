@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 
 import voluptuous as vol
 from homeassistant.components import persistent_notification
@@ -6,9 +7,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.translation import async_get_translations
 
 from .api import (
@@ -17,6 +19,8 @@ from .api import (
     PlantLabBusyError,
     PlantLabConnectionError,
     PlantLabFeedbackError,
+    PlantLabInstallationCapError,
+    PlantLabInstallationTierError,
     PlantLabRateLimitError,
 )
 from .const import (
@@ -35,17 +39,23 @@ from .const import (
     ATTR_WRONG_PLANT_TYPE,
     CONF_API_KEY,
     CONF_CAMERA_ENTITY,
+    CONF_CAMERA_SECONDARY,
     CONF_DAILY_TIME,
     CONF_FIRST_RUN_NOTIFIED,
     CONF_HOST,
+    CONF_INSTALLATION_ID,
+    CONF_INTERVAL_MINUTES,
     DEFAULT_HOST,
     DOMAIN,
+    ISSUE_INSTALLATION_CAP,
     OPTIONS_URL,
     SERVICE_DIAGNOSE,
     SERVICE_FEEDBACK,
+    new_installation_id,
 )
 from .coordinator import HistoryCoordinator
-from .sensor import SIGNAL_DIAGNOSIS_UPDATE
+from .sensor import diagnosis_signal
+from .smoothing import SmoothingConfig
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,7 +65,21 @@ ENTRY_KEY_CLIENT = "client"
 ENTRY_KEY_HISTORY_COORDINATOR = "history_coordinator"
 ENTRY_KEY_UNSUB_SCHEDULE = "unsub_schedule"
 ENTRY_KEY_LAST_REQUEST_ID = "last_request_id"
+ENTRY_KEY_ENTRY_ID = "entry_id"
+ENTRY_KEY_INSTALLATION_ID = "installation_id"
+ENTRY_KEY_INSTALLATION_REFUSED = "installation_refused"
 
+ATTR_ENTITY_ID_SECONDARY = "entity_id_secondary"
+ATTR_IMAGE_PATH_SECONDARY = "image_path_secondary"
+DIAGNOSE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Optional(ATTR_IMAGE_PATH): cv.string,
+        vol.Optional(ATTR_ENTITY_ID_SECONDARY): cv.entity_id,
+        vol.Optional(ATTR_IMAGE_PATH_SECONDARY): cv.string,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
 FEEDBACK_NOT_SURE = "not_sure"
 FEEDBACK_SCHEMA = vol.Schema(
     {
@@ -85,7 +109,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         api_key=entry.data[CONF_API_KEY],
         host=entry.data.get(CONF_HOST, DEFAULT_HOST),
     )
-    history_coordinator = HistoryCoordinator(hass, entry, client)
+    installation_id = entry.data.get(CONF_INSTALLATION_ID)
+    if not installation_id:
+        installation_id = new_installation_id()
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_INSTALLATION_ID: installation_id})
+    history_coordinator = HistoryCoordinator(
+        hass, entry, client, installation_id, SmoothingConfig.from_options(entry.options)
+    )
     await history_coordinator.async_config_entry_first_refresh()
 
     hass.data.setdefault(DOMAIN, {})
@@ -94,6 +124,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ENTRY_KEY_HISTORY_COORDINATOR: history_coordinator,
         ENTRY_KEY_UNSUB_SCHEDULE: None,
         ENTRY_KEY_LAST_REQUEST_ID: None,
+        ENTRY_KEY_ENTRY_ID: entry.entry_id,
+        ENTRY_KEY_INSTALLATION_ID: installation_id,
+        ENTRY_KEY_INSTALLATION_REFUSED: False,
     }
     hass.data[DOMAIN][entry.entry_id] = entry_data
 
@@ -106,34 +139,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not entity_id and not image_path:
             raise ServiceValidationError("Must provide either entity_id (camera) or image_path")
 
-        if entity_id:
-            image_bytes = await _get_image_from_camera(hass, entity_id)
-            filename = "snapshot.jpg"
-        else:
-            if not hass.config.is_allowed_path(image_path):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="path_not_allowed",
-                    translation_placeholders={"path": image_path},
-                )
-            image_bytes = await hass.async_add_executor_job(_read_image_file, image_path)
-            filename = image_path.rsplit("/", 1)[-1] if "/" in image_path else image_path
+        target = _diagnose_entry_data(hass, call.data.get(ATTR_CONFIG_ENTRY_ID), entity_id)
+        image_bytes, filename = await _get_image(hass, entity_id, image_path)
+        secondary = None
+        secondary_filename = "snapshot.jpg"
+        secondary_entity = call.data.get(ATTR_ENTITY_ID_SECONDARY)
+        secondary_path = call.data.get(ATTR_IMAGE_PATH_SECONDARY)
+        if secondary_entity or secondary_path:
+            secondary, secondary_filename = await _get_image(hass, secondary_entity, secondary_path)
 
-        return await async_run_diagnosis(hass, client, image_bytes, filename)
+        return await async_run_diagnosis(hass, target, image_bytes, filename, secondary, secondary_filename)
 
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_DIAGNOSE,
-        handle_diagnose,
-        supports_response=SupportsResponse.ONLY,
-    )
+    if not hass.services.has_service(DOMAIN, SERVICE_DIAGNOSE):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_DIAGNOSE,
+            handle_diagnose,
+            schema=DIAGNOSE_SCHEMA,
+            supports_response=SupportsResponse.ONLY,
+        )
 
     async def handle_feedback(call: ServiceCall) -> None:
         await _async_handle_feedback(hass, call)
 
-    hass.services.async_register(DOMAIN, SERVICE_FEEDBACK, handle_feedback, schema=FEEDBACK_SCHEMA)
+    if not hass.services.has_service(DOMAIN, SERVICE_FEEDBACK):
+        hass.services.async_register(DOMAIN, SERVICE_FEEDBACK, handle_feedback, schema=FEEDBACK_SCHEMA)
 
-    _setup_daily_diagnosis(hass, entry, client, entry_data)
+    _setup_schedules(hass, entry, entry_data)
     await _notify_first_run(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
@@ -144,12 +176,50 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
+def _stream_installation_id(entry_data: dict) -> str | None:
+    if entry_data[ENTRY_KEY_INSTALLATION_REFUSED] or not entry_data[ENTRY_KEY_HISTORY_COORDINATOR].has_history:
+        return None
+    return entry_data[ENTRY_KEY_INSTALLATION_ID]
+
+
+def _stream_issue_id(entry_data: dict) -> str:
+    return f"{ISSUE_INSTALLATION_CAP}_{entry_data[ENTRY_KEY_INSTALLATION_ID]}"
+
+
 async def async_run_diagnosis(
-    hass: HomeAssistant, client: PlantLabApiClient, image_bytes: bytes, filename: str
+    hass: HomeAssistant,
+    entry_data: dict,
+    image_bytes: bytes,
+    filename: str,
+    secondary: bytes | None = None,
+    secondary_filename: str = "snapshot.jpg",
 ) -> dict:
-    """Send an image to PlantLab and update the sensors. Shared by the service, the button, and the schedule."""
+    """Send the image or image pair of one stream to PlantLab and update the sensors. Shared by the service, the button, and the schedule."""
+    client = entry_data[ENTRY_KEY_CLIENT]
+    kwargs: dict = {"filename": filename}
+    if secondary is not None:
+        kwargs["secondary"] = secondary
+        kwargs["secondary_filename"] = secondary_filename
+    installation_id = _stream_installation_id(entry_data)
+    if installation_id:
+        kwargs["installation_id"] = installation_id
     try:
-        result = await client.async_diagnose(image_bytes, filename=filename)
+        try:
+            result = await client.async_diagnose(image_bytes, **kwargs)
+        except PlantLabInstallationTierError:
+            entry_data[ENTRY_KEY_INSTALLATION_REFUSED] = True
+            kwargs.pop("installation_id", None)
+            result = await client.async_diagnose(image_bytes, **kwargs)
+    except PlantLabInstallationCapError as err:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            _stream_issue_id(entry_data),
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_INSTALLATION_CAP,
+        )
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="installation_cap_reached") from err
     except PlantLabAuthError as err:
         raise HomeAssistantError(f"Authentication failed: {err}") from err
     except PlantLabRateLimitError as err:
@@ -159,11 +229,32 @@ async def async_run_diagnosis(
     except PlantLabConnectionError as err:
         raise HomeAssistantError(f"PlantLab API error: {err}") from err
 
-    for entry_data in hass.data.get(DOMAIN, {}).values():
-        if entry_data[ENTRY_KEY_CLIENT] is client:
-            entry_data[ENTRY_KEY_LAST_REQUEST_ID] = result.get("request_id")
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, result)
+    if "installation_id" in kwargs:
+        ir.async_delete_issue(hass, DOMAIN, _stream_issue_id(entry_data))
+    entry_data[ENTRY_KEY_LAST_REQUEST_ID] = result.get("request_id")
+    async_dispatcher_send(hass, diagnosis_signal(entry_data[ENTRY_KEY_ENTRY_ID]), result)
     return result
+
+
+def _diagnose_entry_data(hass: HomeAssistant, entry_id: str | None, camera_entity_id: str | None) -> dict:
+    entries = hass.data.get(DOMAIN, {})
+    if entry_id:
+        return _feedback_entry_data(hass, entry_id)
+    if len(entries) == 1:
+        return next(iter(entries.values()))
+    matches = [
+        entry_data
+        for config_entry_id, entry_data in entries.items()
+        if camera_entity_id and _entry_options(hass, config_entry_id).get(CONF_CAMERA_ENTITY) == camera_entity_id
+    ]
+    if len(matches) != 1:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
+    return matches[0]
+
+
+def _entry_options(hass: HomeAssistant, entry_id: str) -> dict:
+    entry = hass.config_entries.async_get_entry(entry_id)
+    return entry.options if entry else {}
 
 
 def _feedback_entry_data(hass: HomeAssistant, entry_id: str | None) -> dict:
@@ -215,35 +306,52 @@ async def _async_handle_feedback(hass: HomeAssistant, call: ServiceCall) -> None
         raise HomeAssistantError(f"PlantLab API error: {err}") from err
 
 
-async def async_diagnose_camera(hass: HomeAssistant, client: PlantLabApiClient, camera_entity_id: str) -> dict:
+async def async_diagnose_stream(hass: HomeAssistant, entry: ConfigEntry) -> dict:
+    camera_entity_id = entry.options[CONF_CAMERA_ENTITY]
     image_bytes = await _get_image_from_camera(hass, camera_entity_id)
-    return await async_run_diagnosis(hass, client, image_bytes, "snapshot.jpg")
+    secondary = None
+    secondary_entity_id = entry.options.get(CONF_CAMERA_SECONDARY)
+    if secondary_entity_id:
+        secondary = await _get_image_from_camera(hass, secondary_entity_id)
+    return await async_run_diagnosis(
+        hass, hass.data[DOMAIN][entry.entry_id], image_bytes, "snapshot.jpg", secondary, "snapshot.jpg"
+    )
 
 
-def _setup_daily_diagnosis(
-    hass: HomeAssistant, entry: ConfigEntry, client: PlantLabApiClient, entry_data: dict
-) -> None:
+def _setup_schedules(hass: HomeAssistant, entry: ConfigEntry, entry_data: dict) -> None:
     camera_entity_id = entry.options.get(CONF_CAMERA_ENTITY)
     daily_time = entry.options.get(CONF_DAILY_TIME)
-    if not camera_entity_id or not daily_time:
+    interval_minutes = entry.options.get(CONF_INTERVAL_MINUTES)
+    if not camera_entity_id or not (daily_time or interval_minutes):
         return
 
-    hour, minute, second = (int(part) for part in daily_time.split(":"))
-
-    async def run_daily_diagnosis(_now) -> None:
+    async def run_scheduled_diagnosis(_now) -> None:
         try:
-            await async_diagnose_camera(hass, client, camera_entity_id)
+            await async_diagnose_stream(hass, entry)
         except HomeAssistantError as err:
-            _LOGGER.warning("Daily PlantLab diagnosis failed: %s", err)
+            _LOGGER.warning("Scheduled PlantLab diagnosis failed: %s", err)
 
-    entry_data[ENTRY_KEY_UNSUB_SCHEDULE] = async_track_time_change(
-        hass, run_daily_diagnosis, hour=hour, minute=minute, second=second
-    )
+    unsubs = []
+    if daily_time:
+        hour, minute, second = (int(part) for part in daily_time.split(":"))
+        unsubs.append(async_track_time_change(hass, run_scheduled_diagnosis, hour=hour, minute=minute, second=second))
+    if interval_minutes:
+        unsubs.append(
+            async_track_time_interval(hass, run_scheduled_diagnosis, timedelta(minutes=int(interval_minutes)))
+        )
+
+    def unsubscribe() -> None:
+        for unsub in unsubs:
+            unsub()
+
+    entry_data[ENTRY_KEY_UNSUB_SCHEDULE] = unsubscribe
 
 
 async def _notify_first_run(hass: HomeAssistant, entry: ConfigEntry) -> None:
     notification_id = f"{DOMAIN}_first_diagnosis_{entry.entry_id}"
-    if entry.options.get(CONF_CAMERA_ENTITY) and entry.options.get(CONF_DAILY_TIME):
+    if entry.options.get(CONF_CAMERA_ENTITY) and (
+        entry.options.get(CONF_DAILY_TIME) or entry.options.get(CONF_INTERVAL_MINUTES)
+    ):
         persistent_notification.async_dismiss(hass, notification_id)
         return
     if entry.data.get(CONF_FIRST_RUN_NOTIFIED):
@@ -271,6 +379,19 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.services.async_remove(DOMAIN, SERVICE_FEEDBACK)
             hass.data.pop(DOMAIN)
     return unload_ok
+
+
+async def _get_image(hass: HomeAssistant, entity_id: str | None, image_path: str | None) -> tuple[bytes, str]:
+    if entity_id:
+        return await _get_image_from_camera(hass, entity_id), "snapshot.jpg"
+    if not hass.config.is_allowed_path(image_path):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="path_not_allowed",
+            translation_placeholders={"path": image_path},
+        )
+    image_bytes = await hass.async_add_executor_job(_read_image_file, image_path)
+    return image_bytes, image_path.rsplit("/", 1)[-1] if "/" in image_path else image_path
 
 
 async def _get_image_from_camera(hass: HomeAssistant, entity_id: str) -> bytes:

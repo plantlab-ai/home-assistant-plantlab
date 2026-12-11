@@ -6,7 +6,7 @@ from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.plantlab.api import PlantLabAuthError, PlantLabBusyError, PlantLabRateLimitError
-from custom_components.plantlab.const import DOMAIN, SERVICE_DIAGNOSE
+from custom_components.plantlab.const import CONF_INSTALLATION_ID, DOMAIN, SERVICE_DIAGNOSE
 
 from .conftest import DIAGNOSE_RESPONSE_TOMATO_HEALTHY, DIAGNOSE_RESPONSE_UNHEALTHY
 
@@ -38,7 +38,9 @@ async def test_diagnose_with_image_path(hass: HomeAssistant, mock_config_entry, 
 
     assert result["success"] is True
     assert result["species"] == "cannabis"
-    mock_api_client.async_diagnose.assert_called_once_with(b"fake_image", filename="test.jpg")
+    mock_api_client.async_diagnose.assert_called_once_with(
+        b"fake_image", filename="test.jpg", installation_id=mock_config_entry.data[CONF_INSTALLATION_ID]
+    )
 
 
 async def test_diagnose_returns_species_unchanged(hass: HomeAssistant, mock_config_entry, mock_api_client):
@@ -75,7 +77,9 @@ async def test_diagnose_with_camera_entity(hass: HomeAssistant, mock_config_entr
         )
 
     assert result["success"] is True
-    mock_api_client.async_diagnose.assert_called_once_with(b"camera_image", filename="snapshot.jpg")
+    mock_api_client.async_diagnose.assert_called_once_with(
+        b"camera_image", filename="snapshot.jpg", installation_id=mock_config_entry.data[CONF_INSTALLATION_ID]
+    )
 
 
 async def test_diagnose_missing_input(hass: HomeAssistant, mock_config_entry, mock_api_client):

@@ -148,7 +148,35 @@
           "last_diagnosed_at": {"name": "Last diagnosed"},
           "tier_unavailable": {"name": "Tier unavailable"}
         }
+      },
+      "smoothed_health": {
+        "name": "Smoothed health",
+        "state": {
+          "healthy": "Healthy",
+          "warning": "Warning",
+          "smoothing_needs_paid_plan": "Smoothing needs a paid plan",
+          "sick": "Sick"
+        },
+        "state_attributes": {
+          "smoothed_class": {"name": "Smoothed condition"},
+          "stale": {"name": "Stale"},
+          "readings_24h": {"name": "Readings (24h)"},
+          "sick_24h": {"name": "Sick readings (24h)"},
+          "sick_7d": {"name": "Sick readings (7d)"},
+          "reason": {"name": "Reason"}
+        }
+      },
+      "smoothed_class": {
+        "name": "Smoothed condition",
+        "state": {"none": "None"}
+      },
+      "sick_24h": {
+        "name": "Sick readings (24h)"
+      },
+      "sick_7d": {
+        "name": "Sick readings (7d)"
       }
+
     },
     "button": {
       "diagnose": {
@@ -169,16 +197,44 @@
   "options": {
     "step": {
       "init": {
-        "title": "First diagnosis",
-        "description": "Pick a camera to diagnose with the Diagnose button. Set a time as well to diagnose that camera once a day. Leave both empty to diagnose only with the plantlab.diagnose action.",
+        "title": "Camera stream",
+        "description": "Pick a camera to diagnose with the Diagnose button. Add a second camera to send both views of one plant in one request. Set a time to diagnose once a day, an interval in minutes to diagnose all day, or both. Smoothing needs a paid plan and reads the history of this stream. Leave the camera empty to diagnose only with the plantlab.diagnose action.",
         "data": {
           "camera_entity": "Camera",
-          "daily_time": "Daily diagnosis time"
+          "camera_secondary": "Second camera (optional)",
+          "daily_time": "Daily diagnosis time",
+          "interval_minutes": "Diagnosis interval in minutes"
+        },
+        "sections": {
+          "smoothing": {
+            "name": "Smoothing",
+            "description": "Smoothing turns the history of this stream into one steady state. It shows a sick reading only when a trend supports it. Sick starts when enough of the last readings are sick. Warning starts when sick readings repeat within the warning window.",
+            "data": {
+              "sick_enter_count": "Sick readings that start sick",
+              "sick_window_readings": "Readings in the sick check",
+              "sick_span_hours": "Hours the sick check must fit in",
+              "sick_leave_count": "Most sick readings allowed to leave sick",
+              "warn_enter_count": "Sick readings that start a warning",
+              "warn_enter_share": "Share of sick readings that starts a warning",
+              "warn_leave_share": "Share of sick readings below which a warning ends",
+              "warn_window_hours": "Warning window in hours",
+              "min_readings_in_window": "Fewest readings in the warning window to change state"
+            }
+          }
         }
       }
     }
   },
+  "issues": {
+    "installation_cap_reached": {
+      "title": "PlantLab camera stream limit reached",
+      "description": "Your PlantLab plan allows a fixed number of camera streams, and a stream of this Home Assistant was refused. PlantLab did not diagnose its photos. Remove a stream you no longer use, or move to a plan with more streams. This notice goes away after the next successful diagnosis."
+    }
+  },
   "exceptions": {
+    "installation_cap_reached": {
+      "message": "PlantLab refused this camera stream because your plan has no free stream left. The photos were not diagnosed."
+    },
     "path_not_allowed": {
       "message": "PlantLab cannot read {path}. Save the image in a folder that Home Assistant allows, such as /media, or add the folder to allowlist_external_dirs."
     },

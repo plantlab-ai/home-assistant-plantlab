@@ -13,6 +13,8 @@ from custom_components.plantlab.api import (
     PlantLabBusyError,
     PlantLabConnectionError,
     PlantLabFeedbackError,
+    PlantLabInstallationCapError,
+    PlantLabInstallationTierError,
     PlantLabRateLimitError,
 )
 from custom_components.plantlab.const import USER_AGENT
@@ -253,3 +255,69 @@ async def test_feedback_invalid_feedback_raises_with_api_message(mock_session):
     with pytest.raises(PlantLabFeedbackError, match="not valid for part") as info:
         await client.async_send_feedback("req-1", False, [])
     assert info.value.code == "INVALID_FEEDBACK"
+
+
+def _field_names(call) -> list[str]:
+    return [options["name"] for options, _headers, _value in call.kwargs["data"]._fields]
+
+
+async def test_diagnose_sends_the_second_image_and_the_installation_id(mock_session):
+    mock_session.post = AsyncMock(return_value=_make_response(200, DIAGNOSE_RESPONSE_HEALTHY))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    await client.async_diagnose(
+        b"above", "a.jpg", secondary=b"below", secondary_filename="b.png", installation_id="ha-stream"
+    )
+
+    call = mock_session.post.call_args
+    assert _field_names(call) == ["image", "image_secondary", "installation_id"]
+    values = {options["name"]: (headers, value) for options, headers, value in call.kwargs["data"]._fields}
+    assert values["image_secondary"][1] == b"below"
+    assert values["image_secondary"][0]["Content-Type"] == "image/png"
+    assert values["installation_id"][1] == "ha-stream"
+
+
+async def test_diagnose_without_extras_sends_only_the_image(mock_session):
+    mock_session.post = AsyncMock(return_value=_make_response(200, DIAGNOSE_RESPONSE_HEALTHY))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    await client.async_diagnose(b"image")
+
+    assert _field_names(mock_session.post.call_args) == ["image"]
+
+
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        ("INSTALLATION_ID_TIER_REQUIRED", PlantLabInstallationTierError),
+        ("INSTALLATION_ID_CAP_REACHED", PlantLabInstallationCapError),
+    ],
+)
+async def test_diagnose_tells_the_two_installation_refusals_apart(mock_session, code, error):
+    mock_session.post = AsyncMock(return_value=_make_response(403, {"code": code}))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    with pytest.raises(error):
+        await client.async_diagnose(b"image", installation_id="ha-stream")
+
+
+async def test_diagnose_other_403_is_a_connection_error(mock_session):
+    mock_session.post = AsyncMock(return_value=_make_response(403, {"code": "OTHER"}))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    with pytest.raises(PlantLabConnectionError):
+        await client.async_diagnose(b"image")
+
+
+async def test_history_sends_the_installation_id_since_and_cursor(mock_session):
+    mock_session.get = AsyncMock(return_value=_make_response(200, {"items": []}))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    await client.async_get_history("2026-12-04T00:00:00Z", installation_id="ha-stream", cursor="c1")
+
+    assert mock_session.get.call_args.kwargs["params"] == {
+        "since": "2026-12-04T00:00:00Z",
+        "limit": "1000",
+        "installation_id": "ha-stream",
+        "cursor": "c1",
+    }

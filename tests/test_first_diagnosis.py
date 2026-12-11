@@ -13,6 +13,7 @@ from custom_components.plantlab.const import (
     CONF_CAMERA_ENTITY,
     CONF_DAILY_TIME,
     CONF_FIRST_RUN_NOTIFIED,
+    CONF_INSTALLATION_ID,
     DOMAIN,
     OPTIONS_URL,
 )
@@ -44,7 +45,9 @@ async def test_button_diagnoses_chosen_camera(hass: HomeAssistant, mock_config_e
     await hass.async_block_till_done()
 
     get_image.assert_awaited_once_with(hass, "camera.grow_tent")
-    mock_api_client.async_diagnose.assert_called_once_with(b"camera_image", filename="snapshot.jpg")
+    mock_api_client.async_diagnose.assert_called_once_with(
+        b"camera_image", filename="snapshot.jpg", installation_id=mock_config_entry.data[CONF_INSTALLATION_ID]
+    )
     assert hass.states.get("sensor.plantlab_health").state == "unhealthy"
 
 
@@ -98,7 +101,9 @@ async def test_daily_diagnosis_runs_at_chosen_time(hass: HomeAssistant, mock_con
         await hass.async_block_till_done()
 
     get_image.assert_awaited_once_with(hass, "camera.grow_tent")
-    mock_api_client.async_diagnose.assert_called_once_with(b"scheduled", filename="snapshot.jpg")
+    mock_api_client.async_diagnose.assert_called_once_with(
+        b"scheduled", filename="snapshot.jpg", installation_id=mock_config_entry.data[CONF_INSTALLATION_ID]
+    )
 
 
 async def test_daily_diagnosis_failure_is_logged_not_raised(
@@ -113,7 +118,7 @@ async def test_daily_diagnosis_failure_is_logged_not_raised(
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
 
-    assert "Daily PlantLab diagnosis failed: camera offline" in caplog.text
+    assert "Scheduled PlantLab diagnosis failed: camera offline" in caplog.text
 
 
 @pytest.mark.parametrize(

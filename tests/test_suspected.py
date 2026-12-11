@@ -5,7 +5,7 @@ from unittest.mock import patch
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from custom_components.plantlab.sensor import SIGNAL_DIAGNOSIS_UPDATE
+from custom_components.plantlab.sensor import diagnosis_signal
 
 from .conftest import DIAGNOSE_RESPONSE_SUSPECTED, DIAGNOSE_RESPONSE_UNHEALTHY
 
@@ -14,7 +14,7 @@ async def _diagnose(hass, mock_config_entry, mock_api_client, payload):
     with patch("custom_components.plantlab.PlantLabApiClient", return_value=mock_api_client):
         assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
         await hass.async_block_till_done()
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, payload)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), payload)
     await hass.async_block_till_done()
 
 

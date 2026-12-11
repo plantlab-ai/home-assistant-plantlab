@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from custom_components.plantlab.api import PlantLabTierError
-from custom_components.plantlab.sensor import SIGNAL_DIAGNOSIS_UPDATE
+from custom_components.plantlab.sensor import diagnosis_signal
 
 from .conftest import (
     DIAGNOSE_RESPONSE_HEALTHY,
@@ -75,7 +75,7 @@ async def test_sensors_initial_state(hass: HomeAssistant, mock_config_entry, moc
 async def test_sensors_after_healthy_diagnosis(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_HEALTHY)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_HEALTHY)
     await hass.async_block_till_done()
 
     engine_version = hass.states.get("sensor.plantlab_engine_version")
@@ -122,7 +122,7 @@ async def test_sensors_after_healthy_diagnosis(hass: HomeAssistant, mock_config_
 async def test_sensors_after_unhealthy_diagnosis(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_UNHEALTHY)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_UNHEALTHY)
     await hass.async_block_till_done()
 
     health = hass.states.get("sensor.plantlab_health")
@@ -162,7 +162,7 @@ async def test_sensors_after_unhealthy_diagnosis(hass: HomeAssistant, mock_confi
 
 async def test_cannabis_result_keeps_species_attributes(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_HEALTHY)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_HEALTHY)
     await hass.async_block_till_done()
 
     health = hass.states.get("sensor.plantlab_health")
@@ -179,7 +179,7 @@ async def test_cannabis_result_keeps_species_attributes(hass: HomeAssistant, moc
 
 async def test_healthy_tomato_shows_health(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_TOMATO_HEALTHY)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_TOMATO_HEALTHY)
     await hass.async_block_till_done()
 
     species = hass.states.get("sensor.plantlab_species")
@@ -198,7 +198,7 @@ async def test_healthy_tomato_shows_health(hass: HomeAssistant, mock_config_entr
 
 async def test_unhealthy_tomato_with_named_cause(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_NAMED)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_NAMED)
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.plantlab_health").state == "unhealthy"
@@ -211,7 +211,9 @@ async def test_unhealthy_tomato_with_named_cause(hass: HomeAssistant, mock_confi
 
 async def test_unhealthy_tomato_with_no_named_cause(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_UNNAMED)
+    async_dispatcher_send(
+        hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_UNNAMED
+    )
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.plantlab_health").state == "unhealthy"
@@ -222,7 +224,7 @@ async def test_unhealthy_tomato_with_no_named_cause(hass: HomeAssistant, mock_co
 
 async def test_out_of_scope_result(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_OUT_OF_SCOPE)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_OUT_OF_SCOPE)
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.plantlab_species").state == "unknown"
@@ -252,7 +254,7 @@ async def test_sensors_multi_plant_surfaces_primary(hass: HomeAssistant, mock_co
     second_plant["pests"] = []
     data["results"].append(second_plant)
 
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     plant_count = hass.states.get("sensor.plantlab_plant_count")
@@ -275,7 +277,7 @@ async def test_reliability_score_zero_value(hass: HomeAssistant, mock_config_ent
 
     data = copy.deepcopy(DIAGNOSE_RESPONSE_HEALTHY)
     data["results"][0]["reliability_score"] = 0.0
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     reliability = hass.states.get("sensor.plantlab_reliability_score")
@@ -289,7 +291,7 @@ async def test_reliability_score_missing_remains_unknown(hass: HomeAssistant, mo
 
     data = copy.deepcopy(DIAGNOSE_RESPONSE_HEALTHY)
     data["results"][0].pop("reliability_score", None)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     reliability = hass.states.get("sensor.plantlab_reliability_score")
@@ -302,7 +304,7 @@ async def test_engine_version_missing_remains_unknown(hass: HomeAssistant, mock_
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
     data = {k: v for k, v in DIAGNOSE_RESPONSE_HEALTHY.items() if k != "engine_version"}
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     engine_version = hass.states.get("sensor.plantlab_engine_version")
@@ -314,7 +316,7 @@ async def test_engine_version_partial_models_missing(hass: HomeAssistant, mock_c
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
     data = {**DIAGNOSE_RESPONSE_HEALTHY, "engine_version": {"api": "1.0.93", "models": ""}}
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     engine_version = hass.states.get("sensor.plantlab_engine_version")
@@ -334,7 +336,7 @@ async def test_coarse_group_surfaced_in_condition_and_pest_attributes(
     dashboard can hedge to the group when the specific label is unsure."""
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_UNHEALTHY)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_UNHEALTHY)
     await hass.async_block_till_done()
 
     conditions = hass.states.get("sensor.plantlab_conditions")
@@ -350,7 +352,7 @@ async def test_coarse_group_absent_is_none_in_attributes(hass: HomeAssistant, mo
 
     data = copy.deepcopy(DIAGNOSE_RESPONSE_UNHEALTHY)
     data["results"][0]["conditions"][0].pop("coarse_group", None)
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     conditions = hass.states.get("sensor.plantlab_conditions")
@@ -364,7 +366,7 @@ async def test_coarse_fallback_sensor_surfaces_group(hass: HomeAssistant, mock_c
 
     data = copy.deepcopy(DIAGNOSE_RESPONSE_UNHEALTHY)
     data["results"][0]["coarse_fallback"] = "mobile_nutrient"
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, data)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), data)
     await hass.async_block_till_done()
 
     coarse = hass.states.get("sensor.plantlab_likely_area")
@@ -376,7 +378,7 @@ async def test_coarse_fallback_sensor_none_when_confident(hass: HomeAssistant, m
     """No coarse_fallback in the payload (API was confident) → sensor reads 'none'."""
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
-    async_dispatcher_send(hass, SIGNAL_DIAGNOSIS_UPDATE, DIAGNOSE_RESPONSE_HEALTHY)
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_HEALTHY)
     await hass.async_block_till_done()
 
     coarse = hass.states.get("sensor.plantlab_likely_area")

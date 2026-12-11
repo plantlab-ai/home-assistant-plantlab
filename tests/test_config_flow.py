@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.plantlab.api import PlantLabAuthError, PlantLabConnectionError
-from custom_components.plantlab.const import CONF_API_KEY, CONF_HOST, DEFAULT_HOST, DOMAIN
+from custom_components.plantlab.const import CONF_API_KEY, CONF_HOST, CONF_INSTALLATION_ID, DEFAULT_HOST, DOMAIN
 
 from .conftest import MOCK_API_KEY, MOCK_HOST
 
@@ -65,23 +65,22 @@ async def test_config_flow_cannot_connect(hass: HomeAssistant):
         assert result["errors"]["base"] == "cannot_connect"
 
 
-async def test_config_flow_duplicate(hass: HomeAssistant):
+async def test_second_stream_under_the_same_account_gets_its_own_installation_id(hass: HomeAssistant):
     with patch("custom_components.plantlab.config_flow.PlantLabApiClient") as mock_cls:
         mock_cls.return_value.async_validate = AsyncMock(return_value=True)
 
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-        await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {CONF_API_KEY: MOCK_API_KEY, CONF_HOST: DEFAULT_HOST},
-        )
+        ids = []
+        for _ in range(2):
+            result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {CONF_API_KEY: MOCK_API_KEY, CONF_HOST: DEFAULT_HOST},
+            )
+            assert result["type"] is FlowResultType.CREATE_ENTRY
+            ids.append(result["data"][CONF_INSTALLATION_ID])
 
-        result2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-        result2 = await hass.config_entries.flow.async_configure(
-            result2["flow_id"],
-            {CONF_API_KEY: MOCK_API_KEY, CONF_HOST: DEFAULT_HOST},
-        )
-        assert result2["type"] is FlowResultType.ABORT
-        assert result2["reason"] == "already_configured"
+    assert ids[0] != ids[1]
+    assert all(installation_id.startswith("ha-") for installation_id in ids)
 
 
 async def test_reauth_updates_existing_key_and_preserves_host_and_entry(hass: HomeAssistant, mock_config_entry):

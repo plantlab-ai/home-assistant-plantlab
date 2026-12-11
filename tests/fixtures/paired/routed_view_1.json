@@ -1,0 +1,73 @@
+{
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "schema_version": "5.0.0",
+  "engine_version": {
+    "api": "1.0.0"
+  },
+  "success": true,
+  "species": "cannabis",
+  "species_name": null,
+  "species_confidence": 0.95,
+  "in_scope": true,
+  "routed_reason": null,
+  "results": [
+    {
+      "bbox": {
+        "x0": 0.1,
+        "y0": 0.1,
+        "x1": 0.9,
+        "y1": 0.9,
+        "normalized": true
+      },
+      "species": "cannabis",
+      "is_healthy": true,
+      "health_confidence": 0.9,
+      "growth_stage": "vegetative",
+      "uncertainty_factors": [
+        "one_view_only"
+      ]
+    }
+  ],
+  "verdict": "healthy",
+  "lead_view": 0,
+  "subject_index": 0,
+  "views_scored": 1,
+  "views": [
+    {
+      "index": 0,
+      "status": "scored",
+      "subject_index": 0,
+      "species": "cannabis",
+      "species_name": null,
+      "species_confidence": 0.95,
+      "in_scope": true,
+      "routed_reason": null,
+      "results": [
+        {
+          "bbox": {
+            "x0": 0.1,
+            "y0": 0.1,
+            "x1": 0.9,
+            "y1": 0.9,
+            "normalized": true
+          },
+          "species": "cannabis",
+          "is_healthy": true,
+          "health_confidence": 0.9,
+          "growth_stage": "vegetative"
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "status": "routed",
+      "reason": "unknown_species",
+      "species": null,
+      "species_name": null,
+      "species_confidence": null,
+      "in_scope": false,
+      "routed_reason": "unknown_species",
+      "results": []
+    }
+  ]
+}

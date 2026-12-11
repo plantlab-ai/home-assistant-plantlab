@@ -15,6 +15,25 @@ diagnose:
       example: /media/plant_snapshot.jpg
       selector:
         text:
+    entity_id_secondary:
+      name: Second camera entity
+      description: Optional second camera that shows the same plant from another side. PlantLab diagnoses both views in one request.
+      example: camera.grow_tent_below
+      selector:
+        entity:
+          domain: camera
+    image_path_secondary:
+      name: Second image path
+      description: Optional second image of the same plant from another side.
+      example: /media/plant_snapshot_below.jpg
+      selector:
+        text:
+    config_entry_id:
+      name: PlantLab entry
+      description: The camera stream to diagnose for. Needed only when you set up more than one stream and the camera is not the camera of one of them.
+      selector:
+        config_entry:
+          integration: plantlab
 
 feedback:
   name: Give feedback on a diagnosis

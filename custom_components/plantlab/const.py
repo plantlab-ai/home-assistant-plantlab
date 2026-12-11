@@ -1,4 +1,5 @@
 import json
+import uuid
 from pathlib import Path
 
 from homeassistant.const import ATTR_ENTITY_ID  # noqa: F401
@@ -35,3 +36,24 @@ CONF_DAILY_TIME = "daily_time"
 CONF_FIRST_RUN_NOTIFIED = "first_run_notified"
 
 OPTIONS_URL = "/config/integrations/integration/plantlab"
+
+CONF_CAMERA_SECONDARY = "camera_secondary"
+CONF_INTERVAL_MINUTES = "interval_minutes"
+CONF_INSTALLATION_ID = "installation_id"
+DEFAULT_INTERVAL_MINUTES = 60
+
+CONF_SICK_ENTER = "sick_enter_count"
+CONF_SICK_WINDOW = "sick_window_readings"
+CONF_SICK_SPAN_HOURS = "sick_span_hours"
+CONF_SICK_LEAVE = "sick_leave_count"
+CONF_WARN_ENTER_COUNT = "warn_enter_count"
+CONF_WARN_ENTER_SHARE = "warn_enter_share"
+CONF_WARN_LEAVE_SHARE = "warn_leave_share"
+CONF_WARN_WINDOW_HOURS = "warn_window_hours"
+CONF_MIN_READINGS = "min_readings_in_window"
+
+ISSUE_INSTALLATION_CAP = "installation_cap_reached"
+
+
+def new_installation_id() -> str:
+    return f"ha-{uuid.uuid4().hex}"

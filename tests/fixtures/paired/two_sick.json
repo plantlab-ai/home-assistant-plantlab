@@ -1,0 +1,167 @@
+{
+  "request_id": "00000000-0000-0000-0000-000000000000",
+  "schema_version": "5.0.0",
+  "engine_version": {
+    "api": "1.0.0"
+  },
+  "success": true,
+  "species": "cannabis",
+  "species_name": null,
+  "species_confidence": 0.95,
+  "in_scope": true,
+  "routed_reason": null,
+  "results": [
+    {
+      "bbox": {
+        "x0": 0.2,
+        "y0": 0.1,
+        "x1": 0.8,
+        "y1": 0.95,
+        "normalized": true
+      },
+      "species": "cannabis",
+      "is_healthy": false,
+      "health_confidence": 0.6,
+      "growth_stage": "vegetative",
+      "conditions": [
+        {
+          "class_id": "nitrogen_deficiency",
+          "display_name": "Nitrogen deficiency",
+          "confidence": 0.7,
+          "suspected": true,
+          "evidence": [
+            {
+              "view": 0,
+              "confidence": 0.6,
+              "suspected": false
+            },
+            {
+              "view": 1,
+              "confidence": 0.7,
+              "suspected": true
+            }
+          ]
+        },
+        {
+          "class_id": "light_burn",
+          "display_name": "Light burn",
+          "confidence": 0.4,
+          "evidence": [
+            {
+              "view": 0,
+              "confidence": 0.4,
+              "suspected": false
+            }
+          ]
+        }
+      ],
+      "uncertainty_factors": [
+        "suspected_only"
+      ]
+    }
+  ],
+  "verdict": "sick",
+  "lead_view": 1,
+  "subject_index": 0,
+  "views_scored": 2,
+  "views": [
+    {
+      "index": 0,
+      "status": "scored",
+      "subject_index": 0,
+      "species": "cannabis",
+      "species_name": null,
+      "species_confidence": 0.95,
+      "in_scope": true,
+      "routed_reason": null,
+      "results": [
+        {
+          "bbox": {
+            "x0": 0.2,
+            "y0": 0.1,
+            "x1": 0.8,
+            "y1": 0.95,
+            "normalized": true
+          },
+          "species": "cannabis",
+          "is_healthy": false,
+          "health_confidence": 0.8,
+          "growth_stage": "vegetative",
+          "conditions": [
+            {
+              "class_id": "nitrogen_deficiency",
+              "display_name": "Nitrogen deficiency",
+              "confidence": 0.6
+            },
+            {
+              "class_id": "light_burn",
+              "display_name": "Light burn",
+              "confidence": 0.4
+            }
+          ],
+          "mulders_hypotheses": [
+            {
+              "excess": "calcium_excess",
+              "explains": [
+                "nitrogen_deficiency"
+              ],
+              "evidence": 0.6,
+              "evidence_count": 1
+            },
+            {
+              "excess": "potassium_excess",
+              "explains": [
+                "nitrogen_deficiency"
+              ],
+              "evidence": 0.6,
+              "evidence_count": 1
+            }
+          ],
+          "progression_risks": [
+            {
+              "confirmed": "nitrogen_deficiency",
+              "risk": "chlorosis_spreading_upward",
+              "mechanism": "mobile_nutrient_depletion"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "status": "scored",
+      "subject_index": 0,
+      "species": "cannabis",
+      "species_name": null,
+      "species_confidence": 0.95,
+      "in_scope": true,
+      "routed_reason": null,
+      "results": [
+        {
+          "bbox": {
+            "x0": 0.2,
+            "y0": 0.1,
+            "x1": 0.8,
+            "y1": 0.95,
+            "normalized": true
+          },
+          "species": "cannabis",
+          "is_healthy": false,
+          "health_confidence": 0.6,
+          "growth_stage": "vegetative",
+          "conditions": [
+            {
+              "class_id": "nitrogen_deficiency",
+              "display_name": "Nitrogen deficiency",
+              "confidence": 0.7,
+              "suspected": true
+            }
+          ],
+          "uncertainty_factors": [
+            "suspected_only"
+          ]
+        }
+      ]
+    }
+  ]
+}

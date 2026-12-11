@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Smoothing for a camera that diagnoses all day. Four new sensors per camera stream: `Smoothed health` (healthy, warning or sick), `Smoothed condition`, `Sick readings (24h)` and `Sick readings (7d)`. The state reads the last 7 days of the stream's PlantLab history. Sick starts when 4 of the last 6 readings within 48 hours are sick, and ends when at most 1 of the 6 is sick. A warning starts when at least 3 readings in 24 hours are sick and they are at least a third of the readings, and ends below 3 or below a quarter. Too few readings in 24 hours keep the last state and mark it stale. All numbers are options under "Smoothing". Smoothing needs a PlantLab plan with history. On a free plan, the smoothed health sensor says so.
+- A stable PlantLab installation ID for each camera stream. The integration sends it with every diagnosis (action, button and schedule) and every history read, only when the account has history. A second stream under the same account is a second PlantLab entry. When the plan has no free installation left, Home Assistant shows a repair issue.
+- An optional second camera per stream. Both photos go to PlantLab in one request and count as one diagnosis. The `plantlab.diagnose` action takes `entity_id_secondary`, `image_path_secondary` and `config_entry_id`.
+- An interval schedule per stream (in minutes, 60 suggested for a new stream) beside the daily time.
+- The Problem and Health sensors read response schema 5.0.0: the subject plant is `results[subject_index]`, and the health sensor shows `verdict` and `views_scored`.
+
+### Changed
+
+- Every PlantLab entry updates only its own sensors. Before, a diagnosis updated the sensors of all entries.
+- The diagnosis activity counts include only history rows that carry a health verdict.
+- The log line of a failed schedule run says "Scheduled" instead of "Daily".
+
 ## [0.12.0] - 2026-12-04
 
 ### Added
