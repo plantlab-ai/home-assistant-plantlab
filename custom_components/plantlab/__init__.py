@@ -54,6 +54,7 @@ from .const import (
     new_installation_id,
 )
 from .coordinator import HistoryCoordinator
+from .imagefit import fit_images, share_per_image
 from .sensor import diagnosis_signal
 from .smoothing import SmoothingConfig
 
@@ -196,8 +197,15 @@ async def async_run_diagnosis(
 ) -> dict:
     """Send the image or image pair of one stream to PlantLab and update the sensors. Shared by the service, the button, and the schedule."""
     client = entry_data[ENTRY_KEY_CLIENT]
+    images = [(image_bytes, filename)]
+    if secondary is not None:
+        images.append((secondary, secondary_filename))
+    if any(len(data) > share_per_image(len(images)) for data, _ in images):
+        images = await hass.async_add_executor_job(fit_images, images)
+    image_bytes, filename = images[0]
     kwargs: dict = {"filename": filename}
     if secondary is not None:
+        secondary, secondary_filename = images[1]
         kwargs["secondary"] = secondary
         kwargs["secondary_filename"] = secondary_filename
     installation_id = _stream_installation_id(entry_data)

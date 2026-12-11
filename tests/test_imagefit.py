@@ -1,0 +1,85 @@
+import io
+import os
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
+from homeassistant.exceptions import HomeAssistantError
+from PIL import Image
+
+from custom_components.plantlab.const import DOMAIN
+from custom_components.plantlab.imagefit import (
+    MULTIPART_RESERVE,
+    REQUEST_BODY_LIMIT,
+    fit_image,
+    fit_images,
+    share_per_image,
+)
+
+from .test_streams import _history, _setup
+
+
+def _jpeg(width: int, height: int, noise: bool = False, pad: int = 0) -> bytes:
+    image = (
+        Image.frombytes("RGB", (width, height), os.urandom(width * height * 3))
+        if noise
+        else Image.new("RGB", (width, height), (30, 120, 40))
+    )
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=95)
+    return out.getvalue() + b"\0" * pad
+
+
+def _frame() -> bytes:
+    data = _jpeg(640, 480, pad=5_400_000)
+    assert 5_100_000 < len(data) < 5_600_000
+    return data
+
+
+def test_a_frame_under_its_share_is_returned_unchanged():
+    data = _jpeg(640, 480)
+    assert fit_image(data, "a.jpg", share_per_image(2)) == (data, "a.jpg")
+    big = _frame()
+    assert fit_images([(big, "a.jpg")]) == [(big, "a.jpg")]
+
+
+def test_two_plantcam_frames_fit_one_request_body():
+    frames = [(_frame(), "above.jpg"), (_frame(), "below.jpg")]
+    fitted = fit_images(frames)
+    assert all(len(data) <= share_per_image(2) for data, _ in fitted)
+    assert sum(len(data) for data, _ in fitted) + MULTIPART_RESERVE <= REQUEST_BODY_LIMIT
+    for data, _ in fitted:
+        assert Image.open(io.BytesIO(data)).size == (640, 480)
+
+
+def test_a_noisy_frame_is_shrunk_by_quality_then_size():
+    data = _jpeg(900, 900, noise=True)
+    share = len(data) // 4
+    fitted, name = fit_image(data, "n.png", share)
+    assert len(fitted) <= share
+    assert name == "n.jpg"
+    assert Image.open(io.BytesIO(fitted)).format == "JPEG"
+
+
+def test_an_unreadable_oversize_frame_fails_loudly():
+    with pytest.raises(HomeAssistantError):
+        fit_image(b"x" * 100, "bad.jpg", 10)
+
+
+async def test_the_sent_pair_fits_the_body(hass: HomeAssistant, mock_config_entry, mock_api_client):
+    await async_process_ha_core_config(hass, {"media_dirs": {"local": "/media"}})
+    _history(mock_api_client, [0] * 6)
+    await _setup(hass, mock_config_entry, mock_api_client)
+
+    with patch("custom_components.plantlab._read_image_file", side_effect=[_frame(), _frame()]):
+        await hass.services.async_call(
+            DOMAIN,
+            "diagnose",
+            {"image_path": "/media/a.jpg", "image_path_secondary": "/media/b.jpg"},
+            blocking=True,
+            return_response=True,
+        )
+
+    call = mock_api_client.async_diagnose.await_args
+    assert len(call.args[0]) + len(call.kwargs["secondary"]) + MULTIPART_RESERVE <= REQUEST_BODY_LIMIT

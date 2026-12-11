@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- PlantLab takes 10 MB for a whole request. A photo that does not fit its share of the request (the whole budget for one camera, half for two) is saved again as a smaller JPEG before it is sent. A photo that fits is sent unchanged. Before, a photo over the limit made PlantLab answer with an error, shown as a connection error.
 - Every PlantLab entry updates only its own sensors. Before, a diagnosis updated the sensors of all entries.
 - The diagnosis activity counts include only history rows that carry a health verdict.
 - The log line of a failed schedule run says "Scheduled" instead of "Daily".
