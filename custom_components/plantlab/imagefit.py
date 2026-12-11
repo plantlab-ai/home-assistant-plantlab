@@ -5,7 +5,7 @@ import io
 from homeassistant.exceptions import HomeAssistantError
 from PIL import Image, UnidentifiedImageError
 
-REQUEST_BODY_LIMIT = 10 * 1024 * 1024
+REQUEST_BODY_LIMIT = 32 * 1024 * 1024
 MULTIPART_RESERVE = 64 * 1024
 _QUALITIES = (90, 85, 80, 75, 70)
 _SCALE_STEP = 0.85

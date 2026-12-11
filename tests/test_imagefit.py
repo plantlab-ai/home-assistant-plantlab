@@ -31,9 +31,9 @@ def _jpeg(width: int, height: int, noise: bool = False, pad: int = 0) -> bytes:
     return out.getvalue() + b"\0" * pad
 
 
-def _frame() -> bytes:
-    data = _jpeg(640, 480, pad=5_400_000)
-    assert 5_100_000 < len(data) < 5_600_000
+def _frame(size: int = 5_400_000) -> bytes:
+    data = _jpeg(640, 480, pad=size)
+    assert size < len(data) < size + 200_000
     return data
 
 
@@ -44,13 +44,31 @@ def test_a_frame_under_its_share_is_returned_unchanged():
     assert fit_images([(big, "a.jpg")]) == [(big, "a.jpg")]
 
 
-def test_two_plantcam_frames_fit_one_request_body():
+def test_two_plantcam_frames_are_sent_unchanged():
     frames = [(_frame(), "above.jpg"), (_frame(), "below.jpg")]
+    assert fit_images(frames) == frames
+
+
+def test_two_17_mb_frames_are_fitted_under_their_share():
+    frames = [(_frame(17_000_000), "above.jpg"), (_frame(17_000_000), "below.jpg")]
     fitted = fit_images(frames)
     assert all(len(data) <= share_per_image(2) for data, _ in fitted)
     assert sum(len(data) for data, _ in fitted) + MULTIPART_RESERVE <= REQUEST_BODY_LIMIT
     for data, _ in fitted:
         assert Image.open(io.BytesIO(data)).size == (640, 480)
+
+
+def test_a_single_frame_over_the_whole_budget_is_fitted():
+    data = _frame(34_000_000)
+    assert len(data) > share_per_image(1)
+    fitted, name = fit_images([(data, "big.jpg")])[0]
+    assert len(fitted) <= share_per_image(1)
+    assert name == "big.jpg"
+
+
+def test_a_single_31_mb_frame_fits_the_budget_and_is_sent_unchanged():
+    data = _frame(31_000_000)
+    assert fit_images([(data, "big.jpg")]) == [(data, "big.jpg")]
 
 
 def test_a_noisy_frame_is_shrunk_by_quality_then_size():
@@ -67,12 +85,12 @@ def test_an_unreadable_oversize_frame_fails_loudly():
         fit_image(b"x" * 100, "bad.jpg", 10)
 
 
-async def test_the_sent_pair_fits_the_body(hass: HomeAssistant, mock_config_entry, mock_api_client):
+async def test_the_sent_pair_of_17_mb_frames_fits_the_body(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await async_process_ha_core_config(hass, {"media_dirs": {"local": "/media"}})
     _history(mock_api_client, [0] * 6)
     await _setup(hass, mock_config_entry, mock_api_client)
 
-    with patch("custom_components.plantlab._read_image_file", side_effect=[_frame(), _frame()]):
+    with patch("custom_components.plantlab._read_image_file", side_effect=[_frame(17_000_000), _frame(17_000_000)]):
         await hass.services.async_call(
             DOMAIN,
             "diagnose",
