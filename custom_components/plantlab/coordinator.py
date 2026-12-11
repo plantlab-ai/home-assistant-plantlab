@@ -179,4 +179,4 @@ class HistoryCoordinator(DataUpdateCoordinator[HistoryData]):
         self._failed_polls = 0
         self.update_interval = HISTORY_POLL_INTERVAL
         self._tier_unavailable_logged = False
-        return _compute_history_data(items, self._config)
+        return await self.hass.async_add_executor_job(_compute_history_data, items, self._config)

@@ -321,3 +321,27 @@ async def test_history_sends_the_installation_id_since_and_cursor(mock_session):
         "installation_id": "ha-stream",
         "cursor": "c1",
     }
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"capabilities": {"max_file_size_mb": 16}}, 16 * 1024 * 1024),
+        ({"capabilities": {}}, None),
+        ({"capabilities": {"max_file_size_mb": "big"}}, None),
+        ({"capabilities": {"max_file_size_mb": 0}}, None),
+        ({}, None),
+    ],
+)
+async def test_body_limit_comes_from_info_capabilities(mock_session, payload, expected):
+    mock_session.get = AsyncMock(return_value=_make_response(200, payload))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    assert await client.async_get_body_limit() == expected
+
+
+async def test_body_limit_is_none_when_info_is_unreadable(mock_session):
+    mock_session.get = AsyncMock(side_effect=aiohttp.ClientError("down"))
+    client = PlantLabApiClient(mock_session, MOCK_API_KEY, MOCK_HOST)
+
+    assert await client.async_get_body_limit() is None

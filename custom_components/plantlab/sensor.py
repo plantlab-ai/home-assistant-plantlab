@@ -8,7 +8,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import HistoryCoordinator, HistoryData
-from .response import detected_species, has_diagnosis, is_suspected, prediction_state, species_confidence
+from .response import detected_species, has_diagnosis, is_suspected, prediction_state, primary_plant, species_confidence
 
 SIGNAL_DIAGNOSIS_UPDATE = f"{DOMAIN}_diagnosis_update"
 
@@ -45,23 +45,6 @@ async def async_setup_entry(
             PlantLabSickCountSensor(entry, history_coordinator, "sick_7d"),
         ]
     )
-
-
-def primary_plant(data: dict | None) -> dict:
-    """The subject plant of a diagnose response.
-
-    Schema 5.0.0 names the subject in ``subject_index``. For a two-view request
-    it is the combined plant of both views. An empty ``results`` (an
-    out-of-scope image) yields an empty dict."""
-    if not data:
-        return {}
-    results = data.get("results")
-    if not results:
-        return {}
-    index = data.get("subject_index")
-    if isinstance(index, int) and 0 <= index < len(results):
-        return results[index]
-    return results[0]
 
 
 # Reliability label thresholds. Stage 2 emits a continuous score in [0, 1];

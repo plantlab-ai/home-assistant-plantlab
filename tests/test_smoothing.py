@@ -11,7 +11,6 @@ from custom_components.plantlab.smoothing import (
     STATE_WARNING,
     Reading,
     SmoothingConfig,
-    _step,
     smooth,
 )
 
@@ -33,11 +32,7 @@ def _hourly(flags: list[int], classes: list[str] | None = None, end: datetime = 
 def _states(flags: list[int], config: SmoothingConfig | None = None) -> list[str]:
     config = config or SmoothingConfig()
     readings = _hourly(flags)
-    state, states = STATE_HEALTHY, []
-    for i in range(len(readings)):
-        state = _step(state, readings, i, config)
-        states.append(state)
-    return states
+    return [smooth(readings[: i + 1], readings[i].at, config).state for i in range(len(readings))]
 
 
 def _reference_smooth(
@@ -236,3 +231,35 @@ def test_hourly_input_gives_the_same_states_as_the_reference_rule(draw):
     noise = rng.choice([0.05, 0.15, 0.3, 0.5])
     flags = [int(rng.random() < noise) for _ in range(rng.randint(1, 120))]
     assert _states(flags) == _reference_smooth(flags), f"seed {seed} noise {noise} flags {flags}"
+
+
+def test_a_warning_that_cleared_between_readings_stays_cleared_on_later_polls():
+    base = datetime(2026, 12, 1, tzinfo=UTC)
+    readings = [
+        Reading(base + timedelta(hours=hour), sick, "nitrogen_deficiency" if sick else "healthy")
+        for hour, sick in ((0, True), (5, True), (9, True), (21, False), (24, True))
+    ]
+    config = SmoothingConfig()
+    assert smooth(readings, base + timedelta(hours=24), config).state == STATE_WARNING
+    assert smooth(readings, base + timedelta(hours=29), config).state == STATE_HEALTHY
+    later = smooth(readings, base + timedelta(hours=33), config)
+    assert later.state == STATE_HEALTHY
+    assert later.stale is True
+
+
+def test_five_thousand_readings_over_a_168_hour_window_finish_fast():
+    import time
+
+    now = NOW
+    flags = [int(i % 7 == 0) for i in range(5000)]
+    readings = [
+        Reading(now - timedelta(minutes=5000 - i), bool(flag), "a" if flag else "healthy")
+        for i, flag in enumerate(flags)
+    ]
+    config = SmoothingConfig(warn_window_hours=168)
+    started = time.perf_counter()
+    result = smooth(readings, now, config)
+    elapsed = time.perf_counter() - started
+    print(f"smooth over 5000 readings: {elapsed * 1000:.1f} ms")
+    assert result.sick_7d == sum(flags)
+    assert elapsed < 0.5

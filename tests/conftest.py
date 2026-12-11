@@ -93,6 +93,7 @@ def mock_api_client():
         client.async_validate = AsyncMock(return_value=True)
         client.async_diagnose = AsyncMock(return_value=DIAGNOSE_RESPONSE_HEALTHY)
         client.async_get_history = AsyncMock(return_value=HISTORY_RESPONSE)
+        client.async_get_body_limit = AsyncMock(return_value=None)
         yield client
 
 
@@ -120,6 +121,7 @@ DIAGNOSE_RESPONSE_HEALTHY = {
     "species_name": "Cannabis sativa",
     "in_scope": True,
     "routed_reason": None,
+    "subject_index": 0,
     "results": [
         {
             "bbox": _WHOLE_IMAGE_BBOX,
@@ -148,6 +150,7 @@ DIAGNOSE_RESPONSE_UNHEALTHY = {
     "species_name": "Cannabis sativa",
     "in_scope": True,
     "routed_reason": None,
+    "subject_index": 0,
     "results": [
         {
             "bbox": _WHOLE_IMAGE_BBOX,
@@ -203,11 +206,13 @@ DIAGNOSE_RESPONSE_TOMATO_HEALTHY = {
     "species_name": "Solanum lycopersicum",
     "in_scope": True,
     "routed_reason": None,
+    "subject_index": 0,
     "results": [{"bbox": _WHOLE_IMAGE_BBOX, "is_healthy": True, "health_confidence": 0.9}],
 }
 
 DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_NAMED = {
     **DIAGNOSE_RESPONSE_TOMATO_HEALTHY,
+    "subject_index": 0,
     "results": [
         {
             "bbox": _WHOLE_IMAGE_BBOX,
@@ -220,6 +225,7 @@ DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_NAMED = {
 
 DIAGNOSE_RESPONSE_TOMATO_UNHEALTHY_UNNAMED = {
     **DIAGNOSE_RESPONSE_TOMATO_HEALTHY,
+    "subject_index": 0,
     "results": [{"bbox": _WHOLE_IMAGE_BBOX, "is_healthy": False, "health_confidence": 0.2}],
 }
 
@@ -236,6 +242,7 @@ DIAGNOSE_RESPONSE_OUT_OF_SCOPE = {
 
 DIAGNOSE_RESPONSE_SUSPECTED = {
     **DIAGNOSE_RESPONSE_UNHEALTHY,
+    "subject_index": 0,
     "results": [
         {
             **DIAGNOSE_RESPONSE_UNHEALTHY["results"][0],

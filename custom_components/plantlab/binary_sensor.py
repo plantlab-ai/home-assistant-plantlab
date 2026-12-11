@@ -8,8 +8,8 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
-from .response import has_diagnosis, is_suspected
-from .sensor import diagnosis_signal, primary_plant
+from .response import has_diagnosis, is_suspected, primary_plant
+from .sensor import diagnosis_signal
 
 
 async def async_setup_entry(

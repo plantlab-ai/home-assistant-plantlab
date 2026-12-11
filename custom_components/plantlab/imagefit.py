@@ -3,16 +3,16 @@ from __future__ import annotations
 import io
 
 from homeassistant.exceptions import HomeAssistantError
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-REQUEST_BODY_LIMIT = 32 * 1024 * 1024
+FALLBACK_BODY_LIMIT = 32 * 1024 * 1024
 MULTIPART_RESERVE = 64 * 1024
 _QUALITIES = (90, 85, 80, 75, 70)
 _SCALE_STEP = 0.85
 _SCALE_FLOOR = 0.2
 
 
-def share_per_image(count: int, body_limit: int = REQUEST_BODY_LIMIT) -> int:
+def share_per_image(count: int, body_limit: int = FALLBACK_BODY_LIMIT) -> int:
     return (body_limit - MULTIPART_RESERVE) // count
 
 
@@ -25,7 +25,7 @@ def fit_image(data: bytes, filename: str, share: int) -> tuple[bytes, str]:
         source.load()
     except (UnidentifiedImageError, OSError) as err:
         raise HomeAssistantError(f"PlantLab cannot shrink {filename} to fit the request: {err}") from err
-    image = source.convert("RGB")
+    image = ImageOps.exif_transpose(source).convert("RGB")
     stem = filename.rsplit(".", 1)[0] if "." in filename else filename
     scale = 1.0
     while True:
@@ -40,6 +40,6 @@ def fit_image(data: bytes, filename: str, share: int) -> tuple[bytes, str]:
             raise HomeAssistantError(f"PlantLab cannot shrink {filename} below {share} bytes")
 
 
-def fit_images(images: list[tuple[bytes, str]], body_limit: int = REQUEST_BODY_LIMIT) -> list[tuple[bytes, str]]:
+def fit_images(images: list[tuple[bytes, str]], body_limit: int = FALLBACK_BODY_LIMIT) -> list[tuple[bytes, str]]:
     share = share_per_image(len(images), body_limit)
     return [fit_image(data, filename, share) for data, filename in images]

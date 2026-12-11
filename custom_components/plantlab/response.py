@@ -10,8 +10,24 @@ def species_confidence(data: dict | None) -> float | None:
     return data.get("species_confidence")
 
 
+def primary_plant(data: dict | None) -> dict:
+    """The subject plant of a diagnose response, or an empty dict when it has none.
+
+    Schema 5.0.0 names the subject in ``subject_index``. For a two-view request
+    it is the combined plant of both views. A response with no valid
+    ``subject_index`` (an out-of-scope image, or only skipped plant boxes) has
+    no subject."""
+    if not data:
+        return {}
+    results = data.get("results")
+    index = data.get("subject_index")
+    if not results or not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(results):
+        return {}
+    return results[index]
+
+
 def has_diagnosis(data: dict) -> bool:
-    return bool(data.get("results"))
+    return bool(primary_plant(data))
 
 
 def prediction_name(prediction: dict) -> str:

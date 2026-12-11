@@ -18,7 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- PlantLab takes 32 MB for a whole request. A photo that does not fit its share of the request (the whole budget for one camera, half for two) is saved again as a smaller JPEG before it is sent. A photo that fits is sent unchanged. Before, a photo over the limit made PlantLab answer with an error, shown as a connection error.
+- A response with no subject plant (only skipped plant boxes) leaves Health, Conditions, Pests and the other plant sensors unknown. Before, they read the first plant box.
+- A diagnosis for either camera of a pair captures the pair in the configured order. A reload during a capture or a request drops the photos or the response, and no sensor of the new entry shows it.
+- The history of a stream is smoothed off the event loop, and a warning that ended between two readings stays ended.
+- PlantLab accepts a fixed size for a whole request. The integration reads that size from PlantLab (32 MB if it cannot). A photo that does not fit its share of the request (the whole budget for one camera, an equal part for two) is saved again as a smaller JPEG, turned upright by its camera orientation tag, before it is sent. A photo that fits is sent unchanged. Before, a photo over the limit made PlantLab answer with an error, shown as a connection error.
 - Every PlantLab entry updates only its own sensors. Before, a diagnosis updated the sensors of all entries.
 - The diagnosis activity counts include only history rows that carry a health verdict.
 - The log line of a failed schedule run says "Scheduled" instead of "Daily".

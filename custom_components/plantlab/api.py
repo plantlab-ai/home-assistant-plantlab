@@ -134,6 +134,20 @@ class PlantLabApiClient:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise PlantLabConnectionError(f"Unable to connect to PlantLab API at {self._host}") from err
 
+    async def async_get_body_limit(self) -> int | None:
+        """Bytes the host accepts for a whole multipart request, from /info capabilities, or None when unreadable."""
+        try:
+            async with asyncio.timeout(10):
+                resp = await self._session.get(f"{self._host}/info", headers=self._headers)
+                resp.raise_for_status()
+                body = await resp.json(content_type=None)
+            megabytes = body["capabilities"]["max_file_size_mb"]
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+            return None
+        if isinstance(megabytes, bool) or not isinstance(megabytes, int) or megabytes <= 0:
+            return None
+        return megabytes * 1024 * 1024
+
     async def async_diagnose(
         self,
         image_bytes: bytes,

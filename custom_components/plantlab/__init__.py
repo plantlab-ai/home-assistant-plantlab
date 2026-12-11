@@ -54,7 +54,7 @@ from .const import (
     new_installation_id,
 )
 from .coordinator import HistoryCoordinator
-from .imagefit import fit_images, share_per_image
+from .imagefit import FALLBACK_BODY_LIMIT, fit_images, share_per_image
 from .sensor import diagnosis_signal
 from .smoothing import SmoothingConfig
 
@@ -66,6 +66,7 @@ ENTRY_KEY_CLIENT = "client"
 ENTRY_KEY_HISTORY_COORDINATOR = "history_coordinator"
 ENTRY_KEY_UNSUB_SCHEDULE = "unsub_schedule"
 ENTRY_KEY_LAST_REQUEST_ID = "last_request_id"
+ENTRY_KEY_BODY_LIMIT = "body_limit"
 ENTRY_KEY_ENTRY_ID = "entry_id"
 ENTRY_KEY_INSTALLATION_ID = "installation_id"
 
@@ -125,6 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ENTRY_KEY_UNSUB_SCHEDULE: None,
         ENTRY_KEY_LAST_REQUEST_ID: None,
         ENTRY_KEY_ENTRY_ID: entry.entry_id,
+        ENTRY_KEY_BODY_LIMIT: await client.async_get_body_limit() or FALLBACK_BODY_LIMIT,
         ENTRY_KEY_INSTALLATION_ID: installation_id,
     }
     hass.data[DOMAIN][entry.entry_id] = entry_data
@@ -142,7 +144,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         secondary_entity = call.data.get(ATTR_ENTITY_ID_SECONDARY)
         secondary_path = call.data.get(ATTR_IMAGE_PATH_SECONDARY)
         if in_stream and not secondary_entity and not secondary_path:
-            secondary_entity = _entry_options(hass, target[ENTRY_KEY_ENTRY_ID]).get(CONF_CAMERA_SECONDARY)
+            options = _entry_options(hass, target[ENTRY_KEY_ENTRY_ID])
+            secondary_entity = options.get(CONF_CAMERA_SECONDARY)
+            if secondary_entity and entity_id == secondary_entity:
+                entity_id = options.get(CONF_CAMERA_ENTITY)
 
         image_bytes, filename = await _get_image(hass, entity_id, image_path)
         secondary = None
@@ -206,8 +211,9 @@ async def async_run_diagnosis(
     images = [(image_bytes, filename)]
     if secondary is not None:
         images.append((secondary, secondary_filename))
-    if any(len(data) > share_per_image(len(images)) for data, _ in images):
-        images = await hass.async_add_executor_job(fit_images, images)
+    body_limit = entry_data[ENTRY_KEY_BODY_LIMIT]
+    if any(len(data) > share_per_image(len(images), body_limit) for data, _ in images):
+        images = await hass.async_add_executor_job(fit_images, images, body_limit)
     image_bytes, filename = images[0]
     kwargs: dict = {"filename": filename}
     if secondary is not None:
@@ -219,10 +225,12 @@ async def async_run_diagnosis(
         kwargs["installation_id"] = installation_id
     try:
         try:
+            _ensure_current(hass, entry_data)
             result = await client.async_diagnose(image_bytes, **kwargs)
         except PlantLabInstallationTierError:
             entry_data[ENTRY_KEY_HISTORY_COORDINATOR].mark_installation_refused()
             kwargs.pop("installation_id", None)
+            _ensure_current(hass, entry_data)
             result = await client.async_diagnose(image_bytes, **kwargs)
     except PlantLabInstallationCapError as err:
         ir.async_create_issue(
@@ -243,11 +251,17 @@ async def async_run_diagnosis(
     except PlantLabConnectionError as err:
         raise HomeAssistantError(f"PlantLab API error: {err}") from err
 
+    _ensure_current(hass, entry_data)
     if "installation_id" in kwargs:
         ir.async_delete_issue(hass, DOMAIN, _stream_issue_id(entry_data))
     entry_data[ENTRY_KEY_LAST_REQUEST_ID] = result.get("request_id")
     async_dispatcher_send(hass, diagnosis_signal(entry_data[ENTRY_KEY_ENTRY_ID]), result)
     return result
+
+
+def _ensure_current(hass: HomeAssistant, entry_data: dict) -> None:
+    if hass.data.get(DOMAIN, {}).get(entry_data[ENTRY_KEY_ENTRY_ID]) is not entry_data:
+        raise HomeAssistantError("The PlantLab entry was reloaded during the diagnosis, so the photos were dropped")
 
 
 def _diagnose_target(hass: HomeAssistant, entry_id: str | None, camera_entity_id: str | None) -> tuple[dict, bool]:
@@ -258,7 +272,12 @@ def _diagnose_target(hass: HomeAssistant, entry_id: str | None, camera_entity_id
     matches = [
         entry_data
         for config_entry_id, entry_data in entries.items()
-        if camera_entity_id and _entry_options(hass, config_entry_id).get(CONF_CAMERA_ENTITY) == camera_entity_id
+        if camera_entity_id
+        and camera_entity_id
+        in (
+            _entry_options(hass, config_entry_id).get(CONF_CAMERA_ENTITY),
+            _entry_options(hass, config_entry_id).get(CONF_CAMERA_SECONDARY),
+        )
     ]
     if len(matches) == 1:
         return matches[0], True
@@ -330,8 +349,6 @@ async def async_diagnose_stream(hass: HomeAssistant, entry: ConfigEntry) -> dict
 
     image_bytes = await _get_image_from_camera(hass, camera_entity_id)
     secondary = await _get_image_from_camera(hass, secondary_entity_id) if secondary_entity_id else None
-    if hass.data.get(DOMAIN, {}).get(entry.entry_id) is not entry_data:
-        raise HomeAssistantError("The PlantLab entry was reloaded during the capture, so the photos were dropped")
     return await async_run_diagnosis(hass, entry_data, image_bytes, "snapshot.jpg", secondary, "snapshot.jpg")
 
 

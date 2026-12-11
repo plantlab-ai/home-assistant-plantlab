@@ -88,21 +88,23 @@ def parse_readings(items: list[dict]) -> list[Reading]:
     return readings
 
 
-def _step(state: str, readings: list[Reading], i: int, config: SmoothingConfig, now: datetime | None = None) -> str:
-    """Evaluate the rule at `now` (default: the time of reading i) over the readings up to and including i."""
-    now = now or readings[i].at
-    day_start = now - timedelta(hours=config.warn_window_hours)
-    start = i
-    while start > 0 and readings[start - 1].at > day_start:
-        start -= 1
-    last_day = readings[start : i + 1]
-    if len(last_day) < config.min_readings:
+def _evaluate(
+    state: str,
+    config: SmoothingConfig,
+    readings: list[Reading],
+    sick_prefix: list[int],
+    hi: int,
+    lo: int,
+    at: datetime,
+) -> str:
+    """Apply the rule at time `at`. Readings lo..hi lie in the warning window, and 0..hi have arrived."""
+    if hi - lo + 1 < config.min_readings:
         return state
-    last = readings[max(0, i - config.sick_window + 1) : i + 1]
-    flagged = sum(r.sick for r in last)
-    flagged_day = sum(r.sick for r in last_day)
-    window_full = len(last) == config.sick_window
-    within_span = now - last[0].at <= timedelta(hours=config.sick_span_hours)
+    last_start = max(0, hi - config.sick_window + 1)
+    flagged = sick_prefix[hi + 1] - sick_prefix[last_start]
+    flagged_day = sick_prefix[hi + 1] - sick_prefix[lo]
+    window_full = hi - last_start + 1 == config.sick_window
+    within_span = at - readings[last_start].at <= timedelta(hours=config.sick_span_hours)
 
     if state != STATE_SICK and window_full and within_span and flagged >= config.sick_enter:
         state = STATE_SICK
@@ -110,7 +112,7 @@ def _step(state: str, readings: list[Reading], i: int, config: SmoothingConfig, 
         state = STATE_HEALTHY
 
     if state != STATE_SICK:
-        share = flagged_day / len(last_day)
+        share = flagged_day / (hi - lo + 1)
         if flagged_day >= config.warn_enter_count and share >= config.warn_enter_share - _SHARE_EPSILON:
             state = STATE_WARNING
         elif state == STATE_WARNING and (
@@ -132,25 +134,34 @@ def _vote_class(sick_day: list[Reading]) -> str | None:
 
 
 def smooth(readings: list[Reading], now: datetime, config: SmoothingConfig) -> Smoothed:
-    """Replay the readings of the last 7 days, then evaluate the rule once more at `now`."""
+    """Replay the last 7 days at every reading and at every moment a reading leaves the warning window, then at `now`."""
     history_start = now - timedelta(days=HISTORY_DAYS)
     readings = [r for r in readings if history_start < r.at <= now]
     if not readings:
         return Smoothed(STATE_UNKNOWN, None, False, 0, 0, 0)
 
-    state = STATE_HEALTHY
-    for i in range(len(readings)):
-        state = _step(state, readings, i, config)
-    state = _step(state, readings, len(readings) - 1, config, now)
+    window = timedelta(hours=config.warn_window_hours)
+    sick_prefix = [0]
+    for reading in readings:
+        sick_prefix.append(sick_prefix[-1] + reading.sick)
+    moments = {r.at for r in readings} | {r.at + window for r in readings if r.at + window <= now} | {now}
 
-    window_start = now - timedelta(hours=config.warn_window_hours)
-    stale = sum(r.at > window_start for r in readings) < config.min_readings
-    sick_day = [r for r in readings if r.sick and r.at > now - timedelta(hours=24)]
+    state = STATE_HEALTHY
+    hi, lo = -1, 0
+    for moment in sorted(moments):
+        while hi + 1 < len(readings) and readings[hi + 1].at <= moment:
+            hi += 1
+        while lo <= hi and readings[lo].at <= moment - window:
+            lo += 1
+        state = _evaluate(state, config, readings, sick_prefix, hi, lo, moment)
+
+    day_start = now - timedelta(hours=24)
+    sick_day = [r for r in readings if r.sick and r.at > day_start]
     return Smoothed(
         state=state,
         class_id=_vote_class(sick_day),
-        stale=stale,
-        readings_24h=sum(r.at > now - timedelta(hours=24) for r in readings),
+        stale=hi - lo + 1 < config.min_readings,
+        readings_24h=sum(r.at > day_start for r in readings),
         sick_24h=len(sick_day),
-        sick_7d=sum(r.sick for r in readings),
+        sick_7d=sick_prefix[-1],
     )

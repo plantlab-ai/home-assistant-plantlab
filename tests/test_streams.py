@@ -533,3 +533,111 @@ async def test_a_scheduled_run_for_an_unloaded_entry_does_not_raise_a_key_error(
 def test_the_manifest_version_is_bumped_for_the_new_entities():
     manifest = json.loads((Path(__file__).parents[1] / "custom_components" / "plantlab" / "manifest.json").read_text())
     assert manifest["version"] == "0.13.0"
+
+
+@pytest.mark.parametrize("path", ["service", "button", "stream"])
+async def test_a_response_for_a_reloaded_entry_is_dropped_on_every_entry_point(
+    hass, mock_config_entry, mock_api_client, path
+):
+    _history(mock_api_client, [0] * 6)
+    hass.config_entries.async_update_entry(mock_config_entry, options={CONF_CAMERA_ENTITY: "camera.tent"})
+    await _setup(hass, mock_config_entry, mock_api_client)
+
+    async def diagnose_then_reload(*_args, **_kwargs):
+        await hass.config_entries.async_reload(mock_config_entry.entry_id)
+        return DIAGNOSE_RESPONSE_HEALTHY
+
+    mock_api_client.async_diagnose = AsyncMock(side_effect=diagnose_then_reload)
+    with (
+        patch("custom_components.plantlab.PlantLabApiClient", return_value=mock_api_client),
+        patch(CAMERA_IMAGE, new_callable=AsyncMock, return_value=b"img"),
+        pytest.raises(HomeAssistantError, match="reloaded"),
+    ):
+        if path == "service":
+            await hass.services.async_call(
+                DOMAIN, "diagnose", {"entity_id": "camera.tent"}, blocking=True, return_response=True
+            )
+        elif path == "button":
+            await hass.services.async_call(
+                "button", SERVICE_PRESS, {"entity_id": "button.plantlab_diagnose"}, blocking=True
+            )
+        else:
+            await async_diagnose_stream(hass, mock_config_entry)
+
+    assert hass.states.get("sensor.plantlab_health").state == "unknown"
+    assert hass.data[DOMAIN][mock_config_entry.entry_id]["last_request_id"] is None
+
+
+async def test_either_camera_of_a_pair_captures_the_pair_in_configured_order(hass, mock_api_client):
+    entries = []
+    for index, (above, below) in enumerate((("camera.a1", "camera.a2"), ("camera.b1", "camera.b2"))):
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            title=f"PlantLab {index}",
+            data={CONF_API_KEY: MOCK_API_KEY, CONF_HOST: MOCK_HOST, CONF_INSTALLATION_ID: f"ha-stream-{index}"},
+            options={CONF_CAMERA_ENTITY: above, CONF_CAMERA_SECONDARY: below},
+            unique_id=f"stream-{index}",
+        )
+        entry.add_to_hass(hass)
+        entries.append(entry)
+    _history(mock_api_client, [0] * 6)
+    await _setup(hass, entries[0], mock_api_client)
+
+    images = {"camera.a1": b"a1", "camera.a2": b"a2", "camera.b1": b"b1", "camera.b2": b"b2"}
+    with patch(CAMERA_IMAGE, new_callable=AsyncMock, side_effect=lambda _hass, entity: images[entity]):
+        await hass.services.async_call(
+            DOMAIN, "diagnose", {"entity_id": "camera.b2"}, blocking=True, return_response=True
+        )
+
+    mock_api_client.async_diagnose.assert_awaited_once_with(
+        b"b1",
+        filename="snapshot.jpg",
+        secondary=b"b2",
+        secondary_filename="snapshot.jpg",
+        installation_id="ha-stream-1",
+    )
+
+
+async def test_a_response_with_no_subject_leaves_subject_sensors_unknown(hass, mock_config_entry, mock_api_client):
+    await _setup(hass, mock_config_entry, mock_api_client)
+    payload = {
+        "schema_version": "5.0.0",
+        "species": "cannabis",
+        "species_confidence": 0.9,
+        "in_scope": True,
+        "routed_reason": None,
+        "verdict": None,
+        "views_scored": 0,
+        "results": [{"bbox": {"x0": 0, "y0": 0, "x1": 1, "y1": 1}, "skipped": True}],
+    }
+
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), payload)
+    await hass.async_block_till_done()
+
+    for entity in (
+        "sensor.plantlab_health",
+        "sensor.plantlab_conditions",
+        "sensor.plantlab_pests",
+        "sensor.plantlab_nutrient_analysis",
+        "sensor.plantlab_likely_area",
+        "binary_sensor.plantlab_problem",
+    ):
+        assert hass.states.get(entity).state == "unknown", entity
+
+
+async def test_history_is_computed_off_the_event_loop(hass, mock_config_entry, mock_api_client, monkeypatch):
+    from custom_components.plantlab import coordinator as coordinator_module
+
+    seen = []
+    real = coordinator_module._compute_history_data
+
+    def spy(items, config):
+        seen.append(threading.get_ident())
+        return real(items, config)
+
+    _history(mock_api_client, [0] * 6)
+    monkeypatch.setattr(coordinator_module, "_compute_history_data", spy)
+    await _setup(hass, mock_config_entry, mock_api_client)
+
+    assert seen
+    assert threading.get_ident() not in seen
