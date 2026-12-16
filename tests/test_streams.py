@@ -532,7 +532,7 @@ async def test_a_scheduled_run_for_an_unloaded_entry_does_not_raise_a_key_error(
 
 def test_the_manifest_version_is_bumped_for_the_new_entities():
     manifest = json.loads((Path(__file__).parents[1] / "custom_components" / "plantlab" / "manifest.json").read_text())
-    assert manifest["version"] == "0.13.0"
+    assert manifest["version"] == "0.14.0"
 
 
 @pytest.mark.parametrize("path", ["service", "button", "stream"])
