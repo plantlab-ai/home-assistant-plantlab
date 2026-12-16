@@ -137,7 +137,9 @@ async def test_health_sensor_notes_use_plain_words(hass: HomeAssistant, mock_con
     assert reliability.attributes["uncertainty_factors"] == ["suspected_only", "healthy_low_confidence", "color_cast"]
 
 
-async def test_health_sensor_has_no_notes_without_a_known_factor(hass: HomeAssistant, mock_config_entry, mock_api_client):
+async def test_health_sensor_has_no_notes_without_a_known_factor(
+    hass: HomeAssistant, mock_config_entry, mock_api_client
+):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
     async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_HEALTHY)
