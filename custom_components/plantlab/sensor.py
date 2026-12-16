@@ -8,7 +8,15 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import HistoryCoordinator, HistoryData
-from .response import detected_species, has_diagnosis, is_suspected, prediction_state, primary_plant, species_confidence
+from .response import (
+    detected_species,
+    has_diagnosis,
+    is_suspected,
+    photo_notes,
+    prediction_state,
+    primary_plant,
+    species_confidence,
+)
 
 SIGNAL_DIAGNOSIS_UPDATE = f"{DOMAIN}_diagnosis_update"
 
@@ -118,6 +126,7 @@ class PlantLabHealthSensor(PlantLabBaseSensor):
             return None
         return {
             "confidence": primary_plant(self._diagnosis_data).get("health_confidence"),
+            "notes": photo_notes(primary_plant(self._diagnosis_data)),
             "species": detected_species(self._diagnosis_data),
             "species_confidence": species_confidence(self._diagnosis_data),
             "species_name": self._diagnosis_data.get("species_name"),

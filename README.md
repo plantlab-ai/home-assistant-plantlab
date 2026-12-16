@@ -105,7 +105,7 @@ After your first diagnosis, these entities become available:
 | Entity | Description |
 |--------|-------------|
 | `sensor.plantlab_species` | Detected species (for example cannabis or tomato) or unknown; includes confidence, scientific name, and routing fields |
-| `sensor.plantlab_health` | Plant health for any in-scope species; `out_of_scope` when the image shows no supported plant |
+| `sensor.plantlab_health` | Plant health for any in-scope species; `out_of_scope` when the image shows no supported plant. The `notes` attribute lists notes about the photo or the verdict in plain words |
 | `sensor.plantlab_conditions` | Top detected condition (e.g., Nitrogen Deficiency). A weak candidate reads `Suspected: Nitrogen Deficiency` |
 | `sensor.plantlab_pests` | Top detected pest (e.g., Spider Mites). A weak candidate reads `Suspected: Spider Mites` |
 | `sensor.plantlab_growth_stage` | Growth stage: vegetative / flowering / seedling (cannabis only) |

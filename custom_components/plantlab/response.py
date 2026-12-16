@@ -44,3 +44,16 @@ def prediction_state(predictions: list[dict]) -> str:
     top = predictions[0]
     name = prediction_name(top)
     return f"Suspected: {name}" if is_suspected(top) else name
+
+
+_NOTE_TEXT = {
+    "healthy_low_confidence": "Healthy, low confidence. Look again.",
+    "color_cast": (
+        "Colored light hides the leaf color in this photo, so the result is less reliable. "
+        "Take a photo under white light."
+    ),
+}
+
+
+def photo_notes(plant: dict) -> list[str]:
+    return [_NOTE_TEXT[factor] for factor in plant.get("uncertainty_factors") or [] if factor in _NOTE_TEXT]

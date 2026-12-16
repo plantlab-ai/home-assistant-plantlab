@@ -119,6 +119,33 @@ async def test_sensors_after_healthy_diagnosis(hass: HomeAssistant, mock_config_
     assert reliability.attributes["uncertainty_factors"] == []
 
 
+async def test_health_sensor_notes_use_plain_words(hass: HomeAssistant, mock_config_entry, mock_api_client):
+    await _setup_integration(hass, mock_config_entry, mock_api_client)
+    response = copy.deepcopy(DIAGNOSE_RESPONSE_HEALTHY)
+    response["results"][0]["uncertainty_factors"] = ["suspected_only", "healthy_low_confidence", "color_cast"]
+
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), response)
+    await hass.async_block_till_done()
+
+    health = hass.states.get("sensor.plantlab_health")
+    assert health.state == "healthy"
+    assert health.attributes["notes"] == [
+        "Healthy, low confidence. Look again.",
+        "Colored light hides the leaf color in this photo, so the result is less reliable. Take a photo under white light.",
+    ]
+    reliability = hass.states.get("sensor.plantlab_reliability_score")
+    assert reliability.attributes["uncertainty_factors"] == ["suspected_only", "healthy_low_confidence", "color_cast"]
+
+
+async def test_health_sensor_has_no_notes_without_a_known_factor(hass: HomeAssistant, mock_config_entry, mock_api_client):
+    await _setup_integration(hass, mock_config_entry, mock_api_client)
+
+    async_dispatcher_send(hass, diagnosis_signal(mock_config_entry.entry_id), DIAGNOSE_RESPONSE_HEALTHY)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.plantlab_health").attributes["notes"] == []
+
+
 async def test_sensors_after_unhealthy_diagnosis(hass: HomeAssistant, mock_config_entry, mock_api_client):
     await _setup_integration(hass, mock_config_entry, mock_api_client)
 
