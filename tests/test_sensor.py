@@ -130,7 +130,7 @@ async def test_health_sensor_notes_use_plain_words(hass: HomeAssistant, mock_con
     health = hass.states.get("sensor.plantlab_health")
     assert health.state == "healthy"
     assert health.attributes["notes"] == [
-        "Healthy, low confidence. Look again.",
+        "Healthy, low confidence, look again.",
         "Colored light hides the leaf color in this photo, so the result is less reliable. Take a photo under white light.",
     ]
     reliability = hass.states.get("sensor.plantlab_reliability_score")

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- The Health sensor has a `notes` attribute with plain words for the two notes that PlantLab can add to a photo: "Healthy, low confidence. Look again." and a note that colored light hides leaf color and a photo under white light is needed. The `uncertainty_factors` attribute of the Reliability sensor carries the ids `healthy_low_confidence` and `color_cast` unchanged.
+- The Health sensor has a `notes` attribute with plain words for the two notes that PlantLab can add to a photo: "Healthy, low confidence, look again." and a note that colored light hides leaf color and a photo under white light is needed. The `uncertainty_factors` attribute of the Reliability sensor carries the ids `healthy_low_confidence` and `color_cast` unchanged.
 
 ## [0.13.0] - 2026-12-11
 

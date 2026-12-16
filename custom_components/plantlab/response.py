@@ -47,7 +47,7 @@ def prediction_state(predictions: list[dict]) -> str:
 
 
 _NOTE_TEXT = {
-    "healthy_low_confidence": "Healthy, low confidence. Look again.",
+    "healthy_low_confidence": "Healthy, low confidence, look again.",
     "color_cast": (
         "Colored light hides the leaf color in this photo, so the result is less reliable. "
         "Take a photo under white light."
